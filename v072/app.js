@@ -327,3 +327,30 @@ try{
  if(!localEnabled)ensureLocalConnectButton();
  probe('PAGE','ERROR',err);
 }
+
+// Life Timeline uses the existing authenticated api/transport. No public seed.
+const tlLabels={CONFIRMED:'قطعی',PROPOSED:'پیشنهاد',PREFERENCE:'روتین',COMPLETED:'انجام‌شده'};
+let tlPending=null,tlSequence=0;
+function tlToday(){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).reduce((a,p)=>(a[p.type]=p.value,a),{});return p.year+'-'+p.month+'-'+p.day}
+async function tlLoad(){const seq=++tlSequence;try{const x=await api('/api/timeline?date='+encodeURIComponent($('tlDate').value)+'&days='+$('tlRange').value);if(seq!==tlSequence)return;$('tlRows').replaceChildren();for(const e of x.events){const r=document.createElement('p');r.textContent=e.occurrence+' | '+e.time+' — '+e.title+' ('+(tlLabels[e.status]||e.status)+')'+(e.conflicts.length?' | تداخل زمانی':'');$('tlRows').append(r)}$('tlFeedback').textContent=x.events.length?'':'رویدادی ثبت نشده'}catch(e){if(seq===tlSequence){$('tlRows').replaceChildren();$('tlFeedback').textContent='تایم‌لاین در دسترس نیست: '+safeError(e)}}}
+$('tlDate').value=tlToday();$('tlDate').onchange=tlLoad;$('tlRange').onchange=tlLoad;$('tlRefresh').onclick=tlLoad;
+$('tlForm').onsubmit=async e=>{e.preventDefault();if($('tlAdd').disabled)return;$('tlAdd').disabled=true;try{const event={title:$('tlTitle').value,date:$('tlDate').value,time:$('tlTime').value,status:$('tlStatus').value,repeat:$('tlRepeat').value,duration_min:Number($('tlDuration').value)};const key=JSON.stringify(event);if(!tlPending||tlPending.key!==key)tlPending={key,id:'owner-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(16).slice(2))};await api('/api/timeline',{method:'POST',body:JSON.stringify({...event,id:tlPending.id})});tlPending=null;$('tlTitle').value='';await tlLoad()}catch(e){$('tlFeedback').textContent='ثبت تأیید نشد: '+safeError(e)}finally{$('tlAdd').disabled=false}};
+tlLoad();
+
+
+let launchCurrent=null;
+async function launchRead(){
+ const b=$('launchApply');b.disabled=true;launchCurrent=null;
+ try{
+  const x=await api('/api/launch-sync'),p=x.preview;launchCurrent=p;
+  $('launchInfo').textContent='وظایف جدید: '+p.new_tasks+' | موجود: '+p.existing_tasks+' | تقویم جدید: '+p.new_events+' | مطالعه: '+p.study_minutes/60+' ساعت';
+  $('launchList').replaceChildren();for(const t of p.tasks){const li=document.createElement('li');li.textContent=t.title+' — '+({NEW:'جدید',EXISTING_LINKED:'موجود؛ بدون تغییر',AMBIGUOUS:'نیازمند تطبیق'}[t.status]||t.status);$('launchList').append(li)}
+  $('launchEvents').replaceChildren();for(const e of p.events||[]){const el=document.createElement('p');el.textContent=e.date+' | '+e.time+' | '+e.title+' | '+e.duration_min+' دقیقه';$('launchEvents').append(el)}
+  b.disabled=!!(p.overlaps.length||p.conflicts.length||(!p.new_tasks&&!p.new_events));
+  if(p.overlaps.length||p.conflicts.length)$('launchInfo').textContent+=' | تعارض؛ ثبت متوقف شد';
+  else if(!p.new_tasks&&!p.new_events)$('launchInfo').textContent+=' | بازخوانی کامل؛ مورد جدید ندارد';
+ }catch(e){$('launchInfo').textContent='خطای سینک: '+safeError(e)}
+}
+$('launchPreview').onclick=launchRead;
+$('launchApply').onclick=async()=>{if(!launchCurrent||$('launchApply').disabled)return;$('launchApply').disabled=true;try{const p=launchCurrent;await api('/api/launch-sync',{method:'POST',body:JSON.stringify({approve:true,revision:p.revision,preview_hash:p.preview_hash})});await launchRead();await tlLoad();const s=await api('/api/state');render(s.state)}catch(e){$('launchInfo').textContent='ثبت تأیید نشد: '+safeError(e)+'؛ پیش‌نمایش تازه بگیر.'}};
+

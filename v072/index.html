@@ -35,7 +35,8 @@
 </section>
 <section class="grid"><div class="card"><div class="eyebrow">NEXT</div><div id="next">—</div></div><div class="card"><div class="eyebrow">LATER</div><div id="later">—</div></div></section>
 <section class="card"><div class="eyebrow">RUNTIME METRICS</div><div id="metrics" class="metrics"></div></section>
-<footer id="status">Local stage</footer>
+<section class="card" id="lifeTimeline"><div class="eyebrow">CHRONOS / LIFE TIMELINE</div><h2>تایم‌لاین زندگی</h2><label>تاریخ <input type="date" id="tlDate"></label><select id="tlRange"><option value="1">روز</option><option value="7">هفته</option></select><button type="button" id="tlRefresh">نمایش</button><div id="tlRows"></div><details><summary>افزودن قرار یا روتین</summary><form id="tlForm" class="addform"><input id="tlTitle" required maxlength="160" placeholder="عنوان"><input id="tlTime" type="time" required><select id="tlStatus"><option value="CONFIRMED">قطعی</option><option value="PROPOSED">پیشنهاد</option><option value="PREFERENCE">روتین</option></select><select id="tlRepeat"><option value="ONCE">یک بار</option><option value="DAILY">روزانه</option></select><label>مدت به دقیقه (۰: نامشخص)<input type="number" id="tlDuration" min="0" max="1440" value="0"></label><button id="tlAdd">ثبت</button></form></details><p id="tlFeedback" role="status"></p><small>ساعت تهران · اطلاعات فقط پس از احراز هویت از سرور خوانده می‌شود.</small></section>
+<section class="card" id="launchSync" dir="rtl"><div class="eyebrow">DAILY PLANNER / SYNC</div><h2>به‌روزرسانی برنامه</h2><p id="launchInfo" role="status">بررسی نسخه جدید، پیش از ثبت</p><button id="launchPreview" type="button">پیش‌نمایش همگام‌سازی</button><details><summary>وظایف پیشنهادی</summary><ul id="launchList"></ul></details><details><summary>تقویم هفته</summary><div id="launchEvents"></div></details><button id="launchApply" type="button" disabled>تأیید و سینک</button><small>ثبت فقط پس از تأیید شما؛ هیچ کاری خودکار DONE نمی‌شود.</small></section><footer id="status">Local stage</footer>
 </main>
-<script type="module" src="./app.js?v=0.7.3-local-first"></script>
+<script type="module" src="./app.js?v=0.9.0-dps-sync-stage"></script>
 </body></html>
