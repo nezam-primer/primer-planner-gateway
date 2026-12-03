@@ -67,3 +67,6 @@ main>*{min-width:0}header{flex-wrap:wrap}header>*,.brand-tools{min-width:0}#conn
 @media(max-width:280px){#dayHome>.day-actions,.life-stats{grid-template-columns:1fr}#lifeNav{gap:1px;padding-inline:3px}#lifeNav button{font-size:10px;padding:3px;min-height:54px}.brand-name{font-size:17px}}
 @media(max-height:500px) and (max-width:999px){#lifeNav{position:sticky;bottom:0;padding:3px 4px}#lifeNav button{min-height:44px;flex-direction:row;gap:4px}#lifeNav svg{width:17px;height:17px}main{padding-bottom:10px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+.offline-link{display:flex;align-items:center;justify-content:center;text-align:center;min-height:48px;color:var(--ink);background:var(--subtle);border:1px solid var(--line);border-radius:11px;padding:8px;text-decoration:none}#offlineTransfer input{width:100%;min-width:0}#offlineTransfer .day-actions>*{min-width:0}
+#noteText{display:block;width:100%;min-height:130px;resize:vertical;font:inherit;line-height:1.8;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:12px;box-sizing:border-box}#noteText:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

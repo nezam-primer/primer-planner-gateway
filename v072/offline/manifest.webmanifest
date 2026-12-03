@@ -1,0 +1,11 @@
+{
+  "name": "PRIMER Deep Study",
+  "short_name": "PRIMER Study",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#13151B",
+  "theme_color": "#13151B",
+  "lang": "fa",
+  "dir": "rtl"
+}

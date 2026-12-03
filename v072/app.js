@@ -524,3 +524,31 @@ const brandMedia=window.matchMedia('(prefers-color-scheme: dark)');
 function applyBrandTheme(choice){if(!['auto','light','dark'].includes(choice))choice='auto';document.documentElement.dataset.theme=choice==='auto'?(brandMedia.matches?'dark':'light'):choice;brandTheme.value=choice;try{localStorage.setItem('primer.brand.theme',choice)}catch{}}
 let brandChoice='auto';try{brandChoice=localStorage.getItem('primer.brand.theme')||'auto'}catch{}
 applyBrandTheme(brandChoice);brandTheme.addEventListener('change',()=>applyBrandTheme(brandTheme.value));brandMedia.addEventListener?.('change',()=>{if(brandTheme.value==='auto')applyBrandTheme('auto')});
+
+
+let offlineBatch=null,offlineApproved=false,offlineBusy=false,offlineAck=null;
+const offInfo=s=>$('offlineInfo').textContent=s;
+const offControls=()=>{$('offlinePreview').disabled=offlineBusy||!offlineBatch;$('offlineCommit').disabled=offlineBusy||!offlineApproved;$('offlineReceipt').disabled=offlineBusy||!offlineAck;$('offlineFile').disabled=offlineBusy;$('offlinePlanExport').disabled=offlineBusy};
+function offDownload(name,obj){const b=new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+$('offlineFile').onchange=async()=>{offlineBatch=null;offlineApproved=false;offlineAck=null;offControls();try{const f=$('offlineFile').files?.[0];if(!f)return;if(f.size>65536)throw Error('FILE_TOO_LARGE');const b=JSON.parse(await f.text());if(b.schema!=='primer.planner.offline.v1'||!Array.isArray(b.rows)||!b.rows.length||b.rows.length>50)throw Error('INVALID_FILE');offlineBatch={schema:b.schema,rows:b.rows};offInfo(b.rows.length+' ثبت انتخاب شد؛ ابتدا پیش‌نمایش بگیر.')}catch{offInfo('فایل ثبت‌های آفلاین معتبر نیست.')}finally{offControls()}};
+$('offlinePreview').onclick=async()=>{if(!offlineBatch||offlineBusy)return;offlineBusy=true;offlineApproved=false;offControls();try{const p=await api('/api/personal/offline-preview',{method:'POST',body:JSON.stringify(offlineBatch)});if(!p.ok||!Array.isArray(p.receipt))throw Error('INVALID_PREVIEW');offlineApproved=true;offInfo(p.added+' ثبت جدید آماده انتقال؛ '+(p.receipt.length-p.added)+' ثبت از قبل موجود. فقط با تأیید تو وارد می‌شوند.')}catch(e){offInfo('پیش‌نمایش تأیید نشد: '+safeError(e))}finally{offlineBusy=false;offControls()}};
+$('offlineCommit').onclick=async()=>{if(!offlineBatch||!offlineApproved||offlineBusy)return;offlineBusy=true;offlineApproved=false;offControls();try{const p=await api('/api/personal/offline-import',{method:'POST',body:JSON.stringify({...offlineBatch,confirm:true})});if(!p.ok||p.committed!==true||!Array.isArray(p.receipt)||p.receipt.length!==offlineBatch.rows.length||!offlineBatch.rows.every(x=>p.receipt.some(y=>y.id===x.id&&['IMPORTED','ALREADY_IMPORTED','ALREADY_RECORDED'].includes(y.status))))throw Error('UNVERIFIED_RECEIPT');offlineAck={schema:'primer.planner.offline.receipt.v1',rows:offlineBatch.rows,received_at:new Date().toISOString()};offInfo(p.added+' ثبت جدید منتقل شد؛ رسید را در حالت آفلاین وارد کن تا همان موارد با حفظ پشتیبان به بایگانی منتقل شوند.');await lifeRead(false);notify('انتقال آفلاین تأیید شد.','success')}catch(e){offInfo('نتیجه انتقال تأیید نشد؛ دوباره پیش‌نمایش بگیر. ثبت تکراری وارد نمی‌شود.')}finally{offlineBusy=false;offControls()}};
+$('offlineReceipt').onclick=()=>{if(offlineAck)offDownload('primer-offline-receipt.json',offlineAck)};
+$('offlinePlanExport').onclick=async()=>{if(offlineBusy)return;offlineBusy=true;offControls();try{const start=tlToday(),p=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(!p.ok||!Array.isArray(p.events))throw Error('PLAN_UNAVAILABLE');const rows=p.events.slice(0,200).map(e=>({day:e.occurrence,time:e.time,title:e.title,duration:e.duration_min,status:e.status}));offDownload('primer-offline-plan.json',{schema:'primer.planner.offline.plan.v1',start,generated_at:new Date().toISOString(),rows});offInfo('نسخه برنامه تهیه شد؛ فایل را در حالت تمرکز وارد کن. این فایل ممکن است اطلاعات شخصی تقویم داشته باشد.')}catch{offInfo('دریافت برنامه تأیید نشد.')}finally{offlineBusy=false;offControls()}};
+offControls();
+
+
+let notePending=null,noteBusy=false;
+const noteStatus=s=>$('noteStatus').textContent=s;
+async function noteRead(){try{const p=await api('/api/personal/notes');if(p.ok!==true||!Number.isInteger(p.count))throw Error('NOTE_READ_FAILED');$('noteCount').textContent=p.count+' نوشته ثبت‌شده | پاسخ AI خاموش است.'+(p.chat_status==='DEGRADED'?' | اتصال چت تلگرام برقرار نیست.':'')}catch{noteStatus('خواندن وضعیت دفترچه ممکن نشد.')}}
+$('privateNotes').addEventListener('toggle',()=>{if($('privateNotes').open)noteRead()});
+$('noteRefresh').onclick=noteRead;
+$('noteSave').onclick=async()=>{if(noteBusy)return;
+ const text=$('noteText').value;if(!text.trim()){noteStatus('ابتدا چیزی بنویس.');return}
+ if(notePending&&notePending.text!==text){noteStatus('نتیجه نوشته قبلی هنوز مشخص نیست؛ برای جلوگیری از تکرار، ابتدا همان متن را دوباره ثبت کن.');return}
+ if(!notePending)notePending={key:'web:'+crypto.randomUUID(),text,at:new Date().toISOString()};
+ noteBusy=true;$('noteSave').disabled=true;$('noteText').readOnly=true;noteStatus('در حال ثبت...');
+ try{const p=await api('/api/personal/notes',{method:'POST',body:JSON.stringify(notePending)});if(p.ok!==true||typeof p.recorded!=='boolean'||!Number.isInteger(p.count))throw Error('NOTE_READBACK_FAILED');$('noteText').value='';notePending=null;noteStatus('ثبت نوشته تأیید شد. هیچ تحلیل خودکاری انجام نشد.');$('noteCount').textContent=p.count+' نوشته ثبت‌شده';}
+ catch{noteStatus('ثبت تأیید نشد. متن را نگه دار و همان نوشته را دوباره ثبت کن.')}
+ finally{noteBusy=false;$('noteSave').disabled=false;$('noteText').readOnly=false}
+};
