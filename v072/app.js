@@ -380,10 +380,10 @@ const lifeFa=v=>v==null?'ثبت نشده':String(v);
 const lifeClock=v=>v?new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(v)):'ثبت نشده';
 let personalView=null,lifeBusy=false;
 function lifeRender(x){
- personalView=x;const d=x.day;
+ personalView=x;const d=x.day;const pb=$('privateActivityButton');pb.hidden=typeof x.private_activity_label!=='string';if(!pb.hidden)pb.textContent=x.private_activity_label+' · '+(d.private_activity==null?'ثبت نشده':d.private_activity+' بار');
  $('dayDate').textContent='امروز '+x.today+' | تقویم '+x.calendar_revision+(d.day!==x.today?' | روز ثبت '+d.day:'');
  const v=$('daySummary');v.replaceChildren();
- for(const [k,val] of [['بیداری',lifeClock(d.wake)],['آماده خواب',lifeClock(d.bedtime)],['مطالعه',d.study==null?'ثبت نشده':d.study+' دقیقه'],['ورزش',d.exercise==null?'ثبت نشده':d.exercise+' دقیقه'],['قهوه',lifeFa(d.coffee)],['سیگار (کل)',lifeFa(d.cigarettes)],['آب',lifeFa(d.water)],['غذا',lifeFa(d.meal)],['گل',lifeFa(d.cannabis)]]){
+ for(const [k,val] of [['بیداری',lifeClock(d.wake)],['آماده خواب',lifeClock(d.bedtime)],['مطالعه',d.study==null?'ثبت نشده':d.study+' دقیقه'],['ورزش',d.exercise==null?'ثبت نشده':d.exercise+' دقیقه'],['قهوه',lifeFa(d.coffee)],['سیگار (کل)',lifeFa(d.cigarettes)],['آب (لیتر)',d.water_liters==null?'ثبت نشده':d.water_liters.toLocaleString('fa-IR',{maximumFractionDigits:3})],['آب قدیمی (دفعات، حجم نامعلوم)',lifeFa(d.water)],['غذا',lifeFa(d.meal)],['گل',lifeFa(d.cannabis)]]){
   const el=document.createElement('span');el.textContent=k+': '+val;v.append(el);
  }
  const due=$('dueReminders');due.replaceChildren();
@@ -398,7 +398,8 @@ async function lifeRead(choosePlan=false){
 function toggleLifeButtons(v){lifeBusy=v;document.querySelectorAll('[data-day]').forEach(b=>b.disabled=v)}
 async function lifeAction(kind){
  if(lifeBusy||actionBusy)return;let amount;
- if(['study','exercise','cigarettes'].includes(kind)){
+ if(kind==='water_ml'){const n=await numericValue('مقدار آب به لیتر','مثلاً ۰٫۲۵ یا ۰٫۵ لیتر؛ مقدار واقعی، نه هدف روزانه.','0.25',0.001,10,true);if(n===null)return;amount=Math.round(n*1000)}
+ else if(['study','exercise','cigarettes'].includes(kind)){
   const s=await numericValue(kind==='cigarettes'?'تعداد کل سیگار':'مدت فعالیت',kind==='cigarettes'?'مجموع تقریبی امروز؛ صفر هم معتبر است.':'دقیقه واقعی انجام‌شده',kind==='cigarettes'?'':'25',kind==='cigarettes'?0:1,kind==='cigarettes'?200:720);
   if(s===null)return;const t=String(s).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).trim();
   if(!/^\d{1,3}$/.test(t)){ $('dayFeedback').textContent='یک عدد معتبر وارد کن.';return}amount=Number(t)
@@ -448,36 +449,36 @@ window.__personalShelfReady=true;
 
 
 let activeTab='today',numberResolve=null,refreshBusy=false;
-const tabs={today:['dayHome','nowCard','capacityCard'],calendar:['lifeTimeline'],tasks:['taskShelf','addCard','suggestionsCard','queueCard'],reports:['nikaReport','metricsCard','launchSync']};
+const tabs={today:['dayHome','nowCard','capacityCard'],calendar:['lifeTimeline'],week:['weekOverview'],tasks:['taskShelf','addCard','suggestionsCard','queueCard'],reports:['nikaReport','metricsCard','launchSync']};
 function showTab(name){
  if(!Object.hasOwn(tabs,name))return;activeTab=name;document.querySelector('main').dataset.activeView=name;
  for(const [k,ids] of Object.entries(tabs))for(const id of ids){const el=$(id);if(el)el.hidden=k!==name}
  document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
- if(name==='calendar')tlLoad();
+ if(name==='calendar')tlLoad();if(name==='week')weekLoad();
  window.scrollTo(0,0);
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 function conn(text,ok=false){$('connectionText').textContent=text;$('connectionStatus').dataset.online=String(ok)}
 function notify(text,kind='info'){$('globalFeedback').textContent=text;$('globalFeedback').dataset.kind=kind}
-function numericValue(title,help,initial,min,max){
+function numericValue(title,help,initial,min,max,decimal=false){
  if(numberResolve)return Promise.resolve(null);
- const d=$('numberDialog');$('numberTitle').textContent=title;$('numberHelp').textContent=help;$('numberError').textContent='';$('numberValue').value=initial;
+ const d=$('numberDialog');$('numberTitle').textContent=title;$('numberHelp').textContent=help;$('numberError').textContent='';$('numberValue').value=initial;$('numberValue').inputMode=decimal?'decimal':'numeric';
  if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');
  $('numberValue').focus();
- return new Promise(resolve=>{numberResolve={resolve,min,max}});
+ return new Promise(resolve=>{numberResolve={resolve,min,max,decimal}});
 }
 function finishNumber(n){const p=numberResolve;numberResolve=null;const d=$('numberDialog');if(d.open&&typeof d.close==='function')d.close();else d.removeAttribute('open');p?.resolve(n)}
 $('numberCancel').onclick=()=>finishNumber(null);
 $('numberDialog').addEventListener('cancel',e=>{e.preventDefault();finishNumber(null)});
 $('numberForm').onsubmit=e=>{
  e.preventDefault();if(!numberResolve)return;
- const t=$('numberValue').value.replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).trim(),n=Number(t);
- if(!/^[0-9]+$/.test(t)||!Number.isInteger(n)||n<numberResolve.min||n>numberResolve.max){$('numberError').textContent='عدد معتبر بین '+numberResolve.min+' و '+numberResolve.max+' وارد کن.';return}
+ const t=$('numberValue').value.replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/\u066b/g,'.').trim(),n=Number(t);
+ if(!(numberResolve.decimal?/^\d+(?:\.\d{1,3})?$/.test(t):/^\d+$/.test(t))||!Number.isFinite(n)||n<numberResolve.min||n>numberResolve.max){$('numberError').textContent='عدد معتبر بین '+numberResolve.min+' و '+numberResolve.max+' وارد کن.';return}
  finishNumber(n);
 };
 async function refreshAll(){
  if(refreshBusy||actionBusy||lifeBusy)return;refreshBusy=true;conn('در حال بررسی اتصال...');
- try{const s=await verifyState();render(s);const v=await lifeRead(false);if(!v)throw Error('DAY_UNAVAILABLE');conn('متصل • اطلاعات به‌روز',true);notify('اطلاعات بازخوانی شد.');if(activeTab==='calendar')await tlLoad()}
+ try{const s=await verifyState();render(s);const v=await lifeRead(false);if(!v)throw Error('DAY_UNAVAILABLE');conn('متصل • اطلاعات به‌روز',true);notify('اطلاعات بازخوانی شد.');if(activeTab==='calendar')await tlLoad();if(activeTab==='week')await weekLoad()}
  catch(e){conn('اتصال یا احراز هویت برقرار نیست');notify('اطلاعات جدید تأیید نشد. اگر نشست منقضی شده، پلنر را از داخل تلگرام دوباره باز کن.','error')}
  finally{refreshBusy=false}
 }
@@ -554,7 +555,7 @@ $('noteSave').onclick=async()=>{if(noteBusy)return;
 };
 
 
-const OFF_QUEUE='primer.offline.study.v1',OFF_PLAN='primer.offline.plan.v1',OFF_ARCH='primer.offline.archive.v1',OFF_CACHE='primer-offline-study-v15';
+const OFF_QUEUE='primer.offline.study.v1',OFF_PLAN='primer.offline.plan.v1',OFF_ARCH='primer.offline.archive.v1',OFF_CACHE='primer-offline-study-v151';
 const eqOffline=(a,b)=>a.id===b.id&&a.kind===b.kind&&a.day===b.day&&a.at===b.at&&a.amount===b.amount;
 const easyStatus=s=>$('offlineEasyStatus').textContent=s;
 let easyBusy=false;
@@ -610,3 +611,23 @@ async function readEvidence(){if(evidenceBusy)return;try{renderEvidence(await ap
 $('evidenceSettings').addEventListener('toggle',()=>{if($('evidenceSettings').open)readEvidence()});
 $('evidenceRefresh').onclick=readEvidence;
 $('evidenceToggle').onclick=async()=>{if(evidenceBusy||evidenceOn===null)return;evidenceBusy=true;$('evidenceToggle').disabled=true;try{renderEvidence(await api('/api/personal/evidence',{method:'POST',body:JSON.stringify({enabled:!evidenceOn})}))}catch{$('evidenceInfo').textContent='تغییر وضعیت تأیید نشد؛ بازخوانی کن.';evidenceOn=null}finally{evidenceBusy=false;$('evidenceToggle').disabled=evidenceOn===null}};
+
+const weekControl=(function weekController(){
+let weekStartDate=null,weekEvents=[],weekLoadSeq=0;
+const dayAdd=(d,n)=>{const a=new Date(d+'T12:00:00Z');if(!Number.isFinite(a.getTime()))throw Error('INVALID_WEEK_DATE');a.setUTCDate(a.getUTCDate()+n);return a.toISOString().slice(0,10)};
+const saturday=d=>dayAdd(d,-((new Date(d+'T12:00:00Z').getUTCDay()+1)%7));
+const mid=d=>Date.parse(d+'T00:00:00+03:30');
+const clock=ms=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms));
+const dateLabel=d=>new Intl.DateTimeFormat('fa-IR',{weekday:'long',month:'short',day:'numeric',timeZone:'Asia/Tehran'}).format(new Date(d+'T12:00:00Z'));
+const isStudy=e=>e.title==='مطالعه دستیاری';
+function openDay(day){$('tlDate').value=day;$('tlRange').value='1';showTab('calendar')}
+function details(e,day,btn){document.querySelectorAll('.week-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));const d=$('weekDetail');d.replaceChildren();const h=document.createElement('b');h.textContent=e.title;const m=document.createElement('p');m.textContent=e.occurrence+' | '+e.time+' | '+(e.duration_min===0?'مدت نامشخص':e.duration_min+' دقیقه')+' | '+(tlLabels[e.status]||e.status)+(e.conflicts?.length?' | تداخل زمانی':'');const b=document.createElement('button');b.type='button';b.textContent='بازکردن تقویم این روز';b.onclick=()=>openDay(day);d.append(h,m,b)}
+function renderWeek(){const grid=$('weekGrid');grid.replaceChildren();$('weekDetail').replaceChildren();if(!weekStartDate)return;const days=Array.from({length:7},(_,i)=>dayAdd(weekStartDate,i));const mode=$('weekFilter').value,events=weekEvents.filter(e=>mode==='all'||mode==='study'&&isStudy(e)||mode==='confirmed'&&e.status==='CONFIRMED');let study=0;for(const e of weekEvents){if(isStudy(e)&&e.status!=='COMPLETED'){study+=Math.max(0,Math.min(e.end,mid(dayAdd(weekStartDate,7)))-Math.max(e.at,mid(weekStartDate)))/60000}}
+$('weekSummary').textContent=dateLabel(days[0])+' تا '+dateLabel(days[6])+' | مطالعه برنامه‌ریزی‌شده: '+(study/60).toLocaleString('fa-IR',{maximumFractionDigits:2})+' ساعت | '+events.length+' رویداد در نمایش';
+for(const day of days){const col=document.createElement('section');col.className='week-day';col.dataset.day=day;col.dataset.today=String(day===tlToday());const head=document.createElement('button');head.type='button';head.className='week-head';head.textContent=dateLabel(day);head.onclick=()=>openDay(day);col.append(head);const a=mid(day),b=mid(dayAdd(day,1));const rows=events.filter(e=>e.end>e.at?e.at<b&&e.end>a:e.at>=a&&e.at<b);
+for(const e of rows){const btn=document.createElement('button');btn.type='button';btn.className='week-card';btn.dataset.status=e.status;btn.dataset.study=String(isStudy(e));btn.setAttribute('aria-pressed','false');const t=document.createElement('span');t.className='week-clock';t.textContent=e.end>e.at?clock(Math.max(a,e.at))+' – '+(e.end>=b?'24:00':clock(e.end)):clock(e.at);const title=document.createElement('b');title.textContent=e.title;const meta=document.createElement('small');meta.textContent=(tlLabels[e.status]||e.status)+(e.at<a?' · ادامه از قبل':'')+(e.duration_min===0?' · مدت نامشخص':'')+(e.conflicts?.length?' · تداخل':'');btn.append(t,title,meta);btn.onclick=()=>details(e,day,btn);col.append(btn)}
+if(!rows.length){const empty=document.createElement('small');empty.className='week-empty';empty.textContent='برنامه‌ای در این نمایش نیست';col.append(empty)}grid.append(col)}}
+async function load(day=weekStartDate||tlToday()){let start;try{start=saturday(day)}catch{return}const seq=++weekLoadSeq;weekStartDate=start;$('weekDate').value=start;$('weekSummary').textContent='در حال خواندن برنامه هفته…';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren();weekEvents=[];try{const x=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(seq!==weekLoadSeq)return;if(x.ok!==true||!Array.isArray(x.events))throw Error('WEEK_READ_FAILED');weekEvents=x.events.filter(e=>e.status!=='CANCELLED'&&Number.isFinite(e.at)&&Number.isFinite(e.end)&&typeof e.title==='string');renderWeek()}catch{if(seq===weekLoadSeq){$('weekSummary').textContent='برنامه هفته خوانده نشد؛ بازخوانی کن.';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren()}}}
+$('weekPrev').onclick=()=>load(dayAdd(weekStartDate||tlToday(),-7));$('weekNext').onclick=()=>load(dayAdd(weekStartDate||tlToday(),7));$('weekCurrent').onclick=()=>load(tlToday());$('weekRefresh').onclick=()=>load();$('weekDate').onchange=()=>load($('weekDate').value);$('weekFilter').onchange=()=>{if($('weekGrid').children.length)renderWeek()};return {load};
+})();
+function weekLoad(day){return weekControl.load(day)}
