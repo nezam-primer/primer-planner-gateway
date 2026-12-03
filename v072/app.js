@@ -450,7 +450,7 @@ window.__personalShelfReady=true;
 let activeTab='today',numberResolve=null,refreshBusy=false;
 const tabs={today:['dayHome','nowCard','capacityCard'],calendar:['lifeTimeline'],tasks:['taskShelf','addCard','suggestionsCard','queueCard'],reports:['nikaReport','metricsCard','launchSync']};
 function showTab(name){
- if(!Object.hasOwn(tabs,name))return;activeTab=name;
+ if(!Object.hasOwn(tabs,name))return;activeTab=name;document.querySelector('main').dataset.activeView=name;
  for(const [k,ids] of Object.entries(tabs))for(const id of ids){const el=$(id);if(el)el.hidden=k!==name}
  document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
  if(name==='calendar')tlLoad();

@@ -33,3 +33,37 @@ button,input,select{background:var(--surface);color:var(--ink);border:1px solid 
 #tlRows .calendar-day{color:var(--ink);border-bottom:1px solid var(--line);font-size:14px;font-weight:700;padding:10px 0 4px}#tlRows .calendar-block{grid-template-columns:minmax(76px,102px) minmax(0,1fr);border-bottom:1px solid var(--line);gap:10px;color:var(--ink);padding:12px 0;align-items:start}.calendar-time{background:var(--subtle);color:var(--ink);font-size:12px;direction:ltr;font-variant-numeric:tabular-nums}.calendar-block small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.calendar-block b{overflow-wrap:anywhere}#tlDate,#tlRange{max-width:100%}#lifeTimeline label{display:block;margin-bottom:8px}#lifeTimeline input[type=date]{width:100%}
 summary{min-height:46px;color:var(--ink);font-weight:600;cursor:pointer}form label{display:block;margin:8px 0}form input:not([type=checkbox]),form select{width:100%;display:block}input[type=checkbox]{min-height:20px;vertical-align:middle;width:20px}form button[type=submit],#tlAdd,#nikaRead,#launchPreview,#launchApply{min-height:46px}#numberDialog,#timeDialog{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:18px;width:min(92%,440px);max-width:92vw;max-height:85dvh;overflow:auto}#numberDialog::backdrop,#timeDialog::backdrop{background:#101116A0}#numberError,#timeError{color:var(--bad)}#timeNextWrap{padding:9px;background:var(--subtle);border-radius:10px}#timeNextWrap[hidden]{display:none!important}.report-output{background:var(--subtle);color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9;padding:12px;border-radius:12px}#queueCard .card{padding:12px!important}.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.metric{background:var(--subtle);color:var(--ink);padding:10px;border-radius:10px}.metric span{display:block;color:var(--muted)}.suggestion{background:var(--subtle);padding:12px;border-radius:12px;margin:8px 0}.suggestion-actions{display:flex;flex-wrap:wrap;gap:6px}.suggestion-actions button{min-height:44px}
 [hidden]{display:none!important}@media(min-width:650px){.life-stats{grid-template-columns:repeat(3,minmax(0,1fr))}main{padding-inline:22px}.card{padding:20px!important}}@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}@media(max-width:350px){main{padding-inline:8px}.card{padding:12px!important}#lifeNav button{font-size:11px}}
+
+
+/* PRIMER fluid-window adapter. All existing controls and data contracts preserved. */
+:root{--window-gap:clamp(8px,1.4vw,20px);--rail:106px}
+main{width:100%;max-width:780px;padding-inline:var(--window-gap);min-width:0}
+main>*{min-width:0}header{flex-wrap:wrap}header>*,.brand-tools{min-width:0}#connectionStatus{flex-wrap:wrap}#connectionText{flex:1 1 130px;overflow-wrap:anywhere}#reconnect{flex:0 0 auto}
+.card{min-width:0;overflow-wrap:anywhere}#nowTitle{font-size:clamp(17px,2.4vw,23px)!important}
+.actions,.secondary,.day-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));align-items:stretch}
+.actions button,.secondary button,.day-actions button{width:100%;min-width:0;height:auto;min-height:48px;line-height:1.55;padding:9px 10px;overflow-wrap:anywhere}
+#dayHome>.day-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.life-stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr))}
+#stateForm,#addForm,#tlForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+#stateForm>* ,#addForm>* ,#tlForm>*{min-width:0;max-width:100%;margin:0}
+#stateForm button[type=submit],#addForm button[type=submit],#tlForm button[type=submit],#tlAdd,#taskTitle,#taskAction,#tlTitle,#addForm .check{grid-column:1/-1}
+#tlRows .calendar-block{grid-template-columns:minmax(62px,clamp(70px,18%,128px)) minmax(0,1fr)}.calendar-time{overflow-wrap:anywhere}
+#numberDialog,#timeDialog{max-width:calc(100vw - 20px);max-height:calc(100dvh - 24px);margin:auto;overflow:auto;overscroll-behavior:contain}
+#lifeNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}#lifeNav button{min-width:0;width:100%;max-width:none;line-height:1.35;overflow-wrap:anywhere}
+@media(min-width:1000px){
+ main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-content:start;align-items:start;gap:12px;width:calc(100% - var(--rail));max-width:1480px;margin-inline-start:var(--rail);margin-inline-end:auto;padding:20px clamp(16px,2vw,32px) 28px}
+ main>header,#connectionStatus,#globalFeedback,#status,#lifeTimeline{grid-column:1/-1}
+ main>.card,main>.grid{margin:0!important;min-width:0}
+ main[data-active-view=today] #dayHome{grid-column:1;grid-row:auto/span 2}
+ main[data-active-view=today] #nowCard,main[data-active-view=today] #capacityCard{grid-column:2}
+ main[data-active-view=tasks] #taskShelf{grid-column:1;grid-row:auto/span 3}
+ main[data-active-view=tasks] #addCard,main[data-active-view=tasks] #suggestionsCard,main[data-active-view=tasks] #queueCard{grid-column:2}
+ main[data-active-view=reports] #nikaReport{grid-column:1;grid-row:auto/span 2}
+ main[data-active-view=reports] #metricsCard,main[data-active-view=reports] #launchSync{grid-column:2}
+ #lifeNav{position:fixed;inset:0 0 0 auto;width:var(--rail);height:100dvh;grid-template-columns:1fr;grid-auto-rows:minmax(65px,max-content);align-content:start;overflow-y:auto;padding:20px 10px;border-top:0;border-left:1px solid var(--line);gap:8px}
+ #lifeNav button{min-height:65px}#lifeTimeline #tlRows{display:grid;grid-template-columns:minmax(0,1fr)}#tlRows .calendar-block{padding:10px 0}
+}
+@media(max-width:420px){#stateForm,#addForm,#tlForm{grid-template-columns:minmax(0,1fr)}.card{padding:12px!important}#dayHome>.day-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:280px){#dayHome>.day-actions,.life-stats{grid-template-columns:1fr}#lifeNav{gap:1px;padding-inline:3px}#lifeNav button{font-size:10px;padding:3px;min-height:54px}.brand-name{font-size:17px}}
+@media(max-height:500px) and (max-width:999px){#lifeNav{position:sticky;bottom:0;padding:3px 4px}#lifeNav button{min-height:44px;flex-direction:row;gap:4px}#lifeNav svg{width:17px;height:17px}main{padding-bottom:10px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
