@@ -516,3 +516,11 @@ $('timeForm').onsubmit=async e=>{
  catch(e){const er=safeError(e);$('timeError').textContent=er==='TIME_IN_FUTURE_OR_INVALID'?'زمان آینده یا نامعتبر است.':er==='WAKE_BEDTIME_ORDER'?'ساعت خواب نمی‌تواند پیش از بیداری همان روز باشد.':er==='INVALID_NEXT_DAY'?'بعد از نیمه‌شب فقط برای خواب تا ساعت ۰۵:۵۹ است.':'ثبت تأیید نشد؛ برای بررسی نتیجه، تاریخ را دوباره انتخاب کن.';if(er==='TIME_CHANGED_REFRESH_REQUIRED'||er==='BACKEND_RECOVERING')timeLoaded=null}
  finally{timeSaving=false;$('timeCancel').disabled=false;$('timeSave').disabled=!timeLoaded}
 };
+
+
+/* presentation-only theme; no server or private journal write */
+const brandTheme=document.getElementById('themeSelect');
+const brandMedia=window.matchMedia('(prefers-color-scheme: dark)');
+function applyBrandTheme(choice){if(!['auto','light','dark'].includes(choice))choice='auto';document.documentElement.dataset.theme=choice==='auto'?(brandMedia.matches?'dark':'light'):choice;brandTheme.value=choice;try{localStorage.setItem('primer.brand.theme',choice)}catch{}}
+let brandChoice='auto';try{brandChoice=localStorage.getItem('primer.brand.theme')||'auto'}catch{}
+applyBrandTheme(brandChoice);brandTheme.addEventListener('change',()=>applyBrandTheme(brandTheme.value));brandMedia.addEventListener?.('change',()=>{if(brandTheme.value==='auto')applyBrandTheme('auto')});
