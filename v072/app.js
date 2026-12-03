@@ -33,8 +33,8 @@ try{
 }catch{transportTargets=[...new Set(bootTargets)];preferredTarget=transportTargets[0]||'';if(bootTargets.length)targetsFetchedAt=Date.now()}
 async function refreshTargets(force=false){
  if(!stableUi)return [];
- if(!force&&transportTargets.length&&Date.now()-targetsFetchedAt<5000)return transportTargets;
- const r=await fetch(TARGET_RAW+'?t='+Date.now(),{cache:'no-store'});
+ if(!force&&transportTargets.length&&Date.now()-targetsFetchedAt<60000)return transportTargets;
+ const r=await fetch(TARGET_RAW+'?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(3500)});
  if(!r.ok)throw new Error('REGISTRY_HTTP_'+r.status);
  const x=await r.json();
  const urls=[...(Array.isArray(x.urls)?x.urls:[]),x.url].map(normalizeTarget).filter(validTarget);
@@ -59,12 +59,14 @@ async function transportFetch(path,opt={},requestId=''){
    if(isLocal)fetchOpt.targetAddressSpace='loopback';
    const r=await fetch(base+path,fetchOpt);
    if([502,503,504].includes(r.status))throw new Error('HTTP_'+r.status);
+   if(String(opt.method||'GET').toUpperCase()==='GET'&&!r.ok)throw new Error('HTTP_'+r.status);
+   if(String(opt.method||'GET').toUpperCase()==='GET'&&path.startsWith('/api/')){const v=await r.clone().json().catch(()=>null);if(!v||v.ok!==true)throw Error('INVALID_BACKEND_RESPONSE')}
    return {r,base};
   }finally{clearTimeout(timer)}
  };
  const trySet=async(force=false)=>{
   const urls=await refreshTargets(force).catch(()=>transportTargets);
-  const ordered=[...(localEnabled?[LOCAL_TARGET]:[]),preferredTarget,...urls].filter(Boolean).filter((u,i,a)=>a.indexOf(u)===i);
+  const ordered=[preferredTarget,...(localEnabled?[LOCAL_TARGET]:[]),...urls].filter(u=>u===LOCAL_TARGET?localEnabled:validTarget(u)).filter((u,i,a)=>a.indexOf(u)===i);
   if(!ordered.length)throw new Error('BACKEND_UNAVAILABLE');
   const method=String(opt.method||'GET').toUpperCase();
   if(method==='GET'&&ordered.length>1){
@@ -161,6 +163,8 @@ function backgroundVerify(minSeq){
  }).catch(e=>probe('BACKGROUND_VERIFY','ERROR',safeError(e))),250);
 }
 function runAction(label,fn){
+ if(actionBusy||lifeBusy)return Promise.resolve(null);
+ actionBusy=true;syncControls(lastRenderedState);
  const job=async()=>{
   actionBusy=true;
   setFeedback('pending',label+'…');
@@ -174,12 +178,15 @@ function runAction(label,fn){
    let detail='';
    if(result?.routed_to)detail=' → '+result.routed_to;
    else if(label==='Done')detail=' · بسته شد: '+(result?.completed_title||'task')+(result?.next_title?' → بعدی: '+result.next_title:' → NOW خالی');
+   if(typeof notify==='function')notify('عملیات تأیید شد.','success');
    setFeedback('success',label+' انجام شد'+detail+(lastRenderedState?.last_event_seq?' · event '+lastRenderedState.last_event_seq:''));
    probe(label,'SUCCESS','');
    try{tg?.HapticFeedback?.notificationOccurred?.('success')}catch{}
    return result;
   }catch(e){
    const err=safeError(e);
+   if(typeof notify==='function')notify(err==='BACKEND_RECOVERING'?'ارتباط قطع شد؛ نتیجه عملیات تأیید نشد. بازخوانی کن.':(['STALE_TASK_REFRESH_REQUIRED','STATE_CHANGED_REFRESH_REQUIRED'].includes(err)?'وضعیت تغییر کرده؛ دوباره کار را انتخاب کن.':'عملیات انجام نشد: '+err),'error');
+   if(['STALE_TASK_REFRESH_REQUIRED','STATE_CHANGED_REFRESH_REQUIRED'].includes(err))verifyState().then(render).catch(()=>{});
    if(err==='BACKEND_RECOVERING'){
     setFeedback('pending','اتصال در حال بازیابی است…');
     probe(label,'RECOVERING','502');
@@ -206,7 +213,7 @@ function syncControls(s){
  const hasTask=Boolean(current);
  const active=Boolean(s.active_task_id);
  $('start').disabled=actionBusy||!hasTask||active;
- $('start').textContent=active?'● ACTIVE':'▶ START';
+ $('start').textContent=active?'در حال انجام':'شروع کار';
  $('done').disabled=actionBusy||!hasTask;
  $('stuck').disabled=actionBusy||!hasTask;
  $('checkpoint').disabled=actionBusy||!hasTask;
@@ -263,6 +270,7 @@ async function suggestionDecision(action,candidate_id,reason=''){
 }
 function metric(label,value){return '<div class="metric"><b>'+String(value??'—')+'</b><span>'+label+'</span></div>'}
 function render(s){
+ if(!s||Number(s.last_event_seq)<Number(lastRenderedState?.last_event_seq||0))return;
  lastRenderedState=s;
  $('mode').textContent=s.mode;
  const n=task(s,s.active_task_id||s.focus?.now),nx=task(s,s.focus?.next);
@@ -275,7 +283,7 @@ function render(s){
  const visible=new Set([s.focus?.now,s.focus?.next,...(s.focus?.later||[])].filter(Boolean));
  const parking=Object.values(s.tasks||{}).filter(t=>!['DONE','SUPERSEDED'].includes(t.status)&&!visible.has(t.id)).length;
  $('metrics').innerHTML=metric('Activation',m.activations)+metric('Completion',m.completions)+metric('Return',m.returns)+metric('Parking',parking);
- $('energy').value=s.daily_state?.energy??5;$('stress').value=s.daily_state?.stress??5;$('resistance').value=s.daily_state?.resistance??5;$('sleep').value=s.daily_state?.sleep??'OK';
+ if(!$('capacityCard').open){$('energy').value=s.daily_state?.energy??5;$('stress').value=s.daily_state?.stress??5;$('resistance').value=s.daily_state?.resistance??5;$('sleep').value=s.daily_state?.sleep??'OK';}
  $('status').textContent=s.status+' · event '+s.last_event_seq;
  if(currentSuggestionSet)renderSuggestions(currentSuggestionSet);
  syncControls(s);
@@ -333,8 +341,18 @@ try{
 const tlLabels={CONFIRMED:'قطعی',PROPOSED:'پیشنهاد',PREFERENCE:'روتین',COMPLETED:'انجام‌شده'};
 let tlPending=null,tlSequence=0;
 function tlToday(){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).reduce((a,p)=>(a[p.type]=p.value,a),{});return p.year+'-'+p.month+'-'+p.day}
-async function tlLoad(){const seq=++tlSequence;try{const x=await api('/api/timeline?date='+encodeURIComponent($('tlDate').value)+'&days='+$('tlRange').value);if(seq!==tlSequence)return;$('tlRows').replaceChildren();for(const e of x.events){const r=document.createElement('p');r.textContent=e.occurrence+' | '+e.time+' — '+e.title+' ('+(tlLabels[e.status]||e.status)+')'+(e.conflicts.length?' | تداخل زمانی':'');$('tlRows').append(r)}$('tlFeedback').textContent=x.events.length?'':'رویدادی ثبت نشده'}catch(e){if(seq===tlSequence){$('tlRows').replaceChildren();$('tlFeedback').textContent='تایم‌لاین در دسترس نیست: '+safeError(e)}}}
-$('tlDate').value=tlToday();$('tlRange').value='7';$('tlDate').onchange=tlLoad;$('tlRange').onchange=tlLoad;$('tlRefresh').onclick=tlLoad;
+async function tlLoad(){
+ const seq=++tlSequence;try{
+ const x=await api('/api/timeline?date='+encodeURIComponent($('tlDate').value)+'&days='+$('tlRange').value);if(seq!==tlSequence)return;
+ const box=$('tlRows');box.replaceChildren();let date=null;
+ for(const e of x.events){if(e.occurrence!==date){date=e.occurrence;const h=document.createElement('h3');h.className='calendar-day';h.textContent=date;box.append(h)}
+ const row=document.createElement('div');row.className='calendar-block';const time=document.createElement('div');time.className='calendar-time';
+ const end=Number.isFinite(e.end)?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(e.end)):'';
+ time.textContent=e.time+(end?' – '+end:'');const body=document.createElement('div'),title=document.createElement('b'),meta=document.createElement('small');title.textContent=e.title;meta.textContent=(tlLabels[e.status]||e.status)+(e.duration_min?' | '+e.duration_min+' دقیقه':'')+(e.conflicts?.length?' | تداخل زمانی':'');body.append(title,meta);row.append(time,body);box.append(row)}
+ $('tlFeedback').textContent=x.events.length?'':'برای این بازه برنامه ثبت نشده.';
+ }catch(e){if(seq===tlSequence)$('tlFeedback').textContent='خواندن تقویم ممکن نشد. بازخوانی کن.'}
+}
+$('tlDate').value=tlToday();$('tlRange').value='1';$('tlDate').onchange=tlLoad;$('tlRange').onchange=tlLoad;$('tlRefresh').onclick=tlLoad;
 $('tlForm').onsubmit=async e=>{e.preventDefault();if($('tlAdd').disabled)return;$('tlAdd').disabled=true;try{const event={title:$('tlTitle').value,date:$('tlDate').value,time:$('tlTime').value,status:$('tlStatus').value,repeat:$('tlRepeat').value,duration_min:Number($('tlDuration').value)};const key=JSON.stringify(event);if(!tlPending||tlPending.key!==key)tlPending={key,id:'owner-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(16).slice(2))};await api('/api/timeline',{method:'POST',body:JSON.stringify({...event,id:tlPending.id})});tlPending=null;$('tlTitle').value='';await tlLoad()}catch(e){$('tlFeedback').textContent='ثبت تأیید نشد: '+safeError(e)}finally{$('tlAdd').disabled=false}};
 tlLoad();
 
@@ -374,15 +392,15 @@ function lifeRender(x){
  renderTaskShelf(lastRenderedState);
 }
 async function lifeRead(choosePlan=false){
- try{const x=await api('/api/personal/day');lifeRender(x);if(choosePlan&&x.nearest_planned_date){$('tlDate').value=x.nearest_planned_date;$('tlRange').value='7';await tlLoad();$('dayFeedback').textContent='برای امروز بلوک تقویم ثبت نشده؛ نزدیک‌ترین برنامه در بخش تقویم نمایش داده شده است.';}return x}
+ try{const x=await api('/api/personal/day');lifeRender(x);if(choosePlan&&x.nearest_planned_date)$('dayFeedback').textContent='امروز برنامه زمان‌بندی‌شده ندارد؛ نزدیک‌ترین برنامه '+x.nearest_planned_date+'.';return x}
  catch(e){$('dayFeedback').textContent='خواندن داده‌های روزانه ممکن نشد: '+safeError(e);return null}
 }
 function toggleLifeButtons(v){lifeBusy=v;document.querySelectorAll('[data-day]').forEach(b=>b.disabled=v)}
 async function lifeAction(kind){
- if(lifeBusy)return;let amount;
+ if(lifeBusy||actionBusy)return;let amount;
  if(['study','exercise','cigarettes'].includes(kind)){
-  const s=window.prompt(kind==='cigarettes'?'تعداد تقریبی کل سیگار امروز (صفر هم معتبر است)':'تعداد دقیقه واقعی',kind==='cigarettes'?'':'25');
-  if(s===null)return;const t=s.replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).trim();
+  const s=await numericValue(kind==='cigarettes'?'تعداد کل سیگار':'مدت فعالیت',kind==='cigarettes'?'مجموع تقریبی امروز؛ صفر هم معتبر است.':'دقیقه واقعی انجام‌شده',kind==='cigarettes'?'':'25',kind==='cigarettes'?0:1,kind==='cigarettes'?200:720);
+  if(s===null)return;const t=String(s).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).trim();
   if(!/^\d{1,3}$/.test(t)){ $('dayFeedback').textContent='یک عدد معتبر وارد کن.';return}amount=Number(t)
  }
  toggleLifeButtons(true);const key=lifeKey();
@@ -408,8 +426,8 @@ function renderTaskShelf(s){
   const choose=document.createElement('button');choose.textContent=t.id===s.focus.now?'اقدام فعلی':'انتخاب';choose.disabled=Boolean(s.active_task_id&&s.active_task_id!==t.id)||t.id===s.focus.now;
   choose.onclick=()=>runAction('انتخاب کار',async()=>{const x=await api('/api/personal/focus',{method:'POST',body:JSON.stringify({task_id:t.id,expected_seq:lastRenderedState.last_event_seq})});render(x.state);return x});
   const remind=document.createElement('button');remind.textContent=r.has(t.id)?'لغو یادآور':'یادآور';
-  remind.onclick=async()=>{if(lifeBusy)return;let at;
-   if(!r.has(t.id)){const input=window.prompt('چند دقیقه دیگر یادآوری شود؟ (داخل برنامه)','15');if(input===null)return;const n=Number(input);if(!Number.isInteger(n)||n<1||n>129600)return;at=new Date(Date.now()+n*60000).toISOString()}
+  remind.onclick=async()=>{if(lifeBusy||actionBusy)return;let at;
+   if(!r.has(t.id)){const input=await numericValue('یادآور','چند دقیقه دیگر؟ یادآور فقط در خود برنامه نمایش داده می‌شود.','15',1,129600);if(input===null)return;const n=Number(input);if(!Number.isInteger(n)||n<1||n>129600)return;at=new Date(Date.now()+n*60000).toISOString()}
    try{await api('/api/personal/reminders',{method:'POST',body:JSON.stringify({task_id:t.id,enabled:!r.has(t.id),at,request_id:lifeKey()})});await lifeRead();$('dayFeedback').textContent='یادآور داخل برنامه به‌روزرسانی شد؛ اعلان تلگرام هنوز فعال نیست.'}
    catch(e){$('dayFeedback').textContent='تنظیم یادآور تأیید نشد؛ بازخوانی کن.'}
   };
@@ -422,8 +440,79 @@ $('nikaRead').onclick=async()=>{try{const x=await api('/api/personal/report?star
  catch(e){$('nikaOutput').textContent='گزارش معتبر دریافت نشد: '+safeError(e)}};
 if(lastRenderedState)renderTaskShelf(lastRenderedState);
 lifeRead(true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){lifeRead();verifyState().then(render).catch(()=>{})}});
-const reminderTimer=setInterval(()=>{if(!document.hidden)lifeRead()},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!actionBusy&&!lifeBusy)refreshAll()});
+const reminderTimer=setInterval(()=>{if(!document.hidden&&!actionBusy&&!lifeBusy)lifeRead()},60000);
 window.addEventListener('pagehide',()=>clearInterval(reminderTimer),{once:true});
 
 window.__personalShelfReady=true;
+
+
+let activeTab='today',numberResolve=null,refreshBusy=false;
+const tabs={today:['dayHome','nowCard','capacityCard'],calendar:['lifeTimeline'],tasks:['taskShelf','addCard','suggestionsCard','queueCard'],reports:['nikaReport','metricsCard','launchSync']};
+function showTab(name){
+ if(!Object.hasOwn(tabs,name))return;activeTab=name;
+ for(const [k,ids] of Object.entries(tabs))for(const id of ids){const el=$(id);if(el)el.hidden=k!==name}
+ document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ if(name==='calendar')tlLoad();
+ window.scrollTo(0,0);
+}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function conn(text,ok=false){$('connectionText').textContent=text;$('connectionStatus').dataset.online=String(ok)}
+function notify(text,kind='info'){$('globalFeedback').textContent=text;$('globalFeedback').dataset.kind=kind}
+function numericValue(title,help,initial,min,max){
+ if(numberResolve)return Promise.resolve(null);
+ const d=$('numberDialog');$('numberTitle').textContent=title;$('numberHelp').textContent=help;$('numberError').textContent='';$('numberValue').value=initial;
+ if(typeof d.showModal==='function')d.showModal();else d.setAttribute('open','');
+ $('numberValue').focus();
+ return new Promise(resolve=>{numberResolve={resolve,min,max}});
+}
+function finishNumber(n){const p=numberResolve;numberResolve=null;const d=$('numberDialog');if(d.open&&typeof d.close==='function')d.close();else d.removeAttribute('open');p?.resolve(n)}
+$('numberCancel').onclick=()=>finishNumber(null);
+$('numberDialog').addEventListener('cancel',e=>{e.preventDefault();finishNumber(null)});
+$('numberForm').onsubmit=e=>{
+ e.preventDefault();if(!numberResolve)return;
+ const t=$('numberValue').value.replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).trim(),n=Number(t);
+ if(!/^[0-9]+$/.test(t)||!Number.isInteger(n)||n<numberResolve.min||n>numberResolve.max){$('numberError').textContent='عدد معتبر بین '+numberResolve.min+' و '+numberResolve.max+' وارد کن.';return}
+ finishNumber(n);
+};
+async function refreshAll(){
+ if(refreshBusy||actionBusy||lifeBusy)return;refreshBusy=true;conn('در حال بررسی اتصال...');
+ try{const s=await verifyState();render(s);const v=await lifeRead(false);if(!v)throw Error('DAY_UNAVAILABLE');conn('متصل • اطلاعات به‌روز',true);notify('اطلاعات بازخوانی شد.');if(activeTab==='calendar')await tlLoad()}
+ catch(e){conn('اتصال یا احراز هویت برقرار نیست');notify('اطلاعات جدید تأیید نشد. اگر نشست منقضی شده، پلنر را از داخل تلگرام دوباره باز کن.','error')}
+ finally{refreshBusy=false}
+}
+$('reconnect').onclick=refreshAll;
+$('dayRefresh').onclick=refreshAll;
+$('tlTodayButton').onclick=()=>{$('tlDate').value=tlToday();$('tlRange').value='1';tlLoad()};
+$('tlWeekButton').onclick=()=>{$('tlRange').value='7';tlLoad()};
+$('tlPrev').onclick=()=>shiftDate(-1);
+$('tlNext').onclick=()=>shiftDate(1);
+function shiftDate(dir){const d=new Date($('tlDate').value+'T12:00:00Z');if(!Number.isFinite(d.getTime()))return;d.setUTCDate(d.getUTCDate()+dir*Number($('tlRange').value));$('tlDate').value=d.toISOString().slice(0,10);tlLoad()}
+showTab('today');
+if(lastRenderedState)conn('متصل • اطلاعات پلنر خوانده شد',true);else conn('اتصال برقرار نیست؛ بازخوانی کن');
+
+
+let timeLoaded=null,timeLoadSeq=0,timeSaving=false;
+const timeEl=$('timeDialog');
+const tehranParts=at=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(at));const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return {day:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute}};
+function closeTime(){if(timeSaving)return;++timeLoadSeq;timeLoaded=null;if(timeEl.open&&typeof timeEl.close==='function')timeEl.close();else timeEl.removeAttribute('open')}
+$('timeCancel').onclick=closeTime;timeEl.addEventListener('cancel',e=>{e.preventDefault();closeTime()});
+async function loadTime(){
+ const seq=++timeLoadSeq;timeLoaded=null;$('timeSave').disabled=true;$('timeError').textContent='در حال خواندن ثبت قبلی…';$('timeExisting').textContent='';
+ const kind=$('timeKind').value,day=$('timeDay').value;$('timeNextWrap').hidden=kind!=='bedtime';$('timeNextDay').checked=false;
+ try{const x=await api('/api/personal/time?day='+encodeURIComponent(day)+'&kind='+kind);if(seq!==timeLoadSeq)return;
+  timeLoaded=x.record;$('timeDay').min=x.record.oldest;$('timeDay').max=x.record.today;
+  if(x.record.at){const q=tehranParts(x.record.at);$('timeClock').value=q.time;$('timeNextDay').checked=kind==='bedtime'&&q.day!==day;$('timeExisting').textContent='ساعت قبلی: '+q.day+' | '+q.time}
+  else{$('timeClock').value='';$('timeExisting').textContent='هنوز ثبت نشده.'}
+  $('timeError').textContent='';$('timeSave').disabled=false;
+ }catch(e){if(seq===timeLoadSeq)$('timeError').textContent='خواندن ثبت قبلی ممکن نشد؛ تاریخ را دوباره انتخاب کن.'}
+}
+$('timeKind').onchange=loadTime;$('timeDay').onchange=loadTime;
+$('editTimes').onclick=()=>{if(actionBusy||lifeBusy||timeSaving)return;$('timeKind').value='wake';$('timeDay').value=personalView?.day?.day||tlToday();if(typeof timeEl.showModal==='function')timeEl.showModal();else timeEl.setAttribute('open','');loadTime()};
+$('timeForm').onsubmit=async e=>{
+ e.preventDefault();if(!timeLoaded||timeSaving)return;timeSaving=true;$('timeSave').disabled=true;$('timeCancel').disabled=true;
+ const b={kind:$('timeKind').value,day:$('timeDay').value,time:$('timeClock').value,after_midnight:$('timeNextDay').checked,expected_at:timeLoaded.at,request_id:lifeKey()};
+ try{const x=await api('/api/personal/time',{method:'POST',body:JSON.stringify(b)});await lifeRead(false);notify('ساعت '+(b.kind==='wake'?'بیداری':'آماده خواب')+' برای '+b.day+' بازخوانی و تأیید شد.','success');timeSaving=false;closeTime()}
+ catch(e){const er=safeError(e);$('timeError').textContent=er==='TIME_IN_FUTURE_OR_INVALID'?'زمان آینده یا نامعتبر است.':er==='WAKE_BEDTIME_ORDER'?'ساعت خواب نمی‌تواند پیش از بیداری همان روز باشد.':er==='INVALID_NEXT_DAY'?'بعد از نیمه‌شب فقط برای خواب تا ساعت ۰۵:۵۹ است.':'ثبت تأیید نشد؛ برای بررسی نتیجه، تاریخ را دوباره انتخاب کن.';if(er==='TIME_CHANGED_REFRESH_REQUIRED'||er==='BACKEND_RECOVERING')timeLoaded=null}
+ finally{timeSaving=false;$('timeCancel').disabled=false;$('timeSave').disabled=!timeLoaded}
+};

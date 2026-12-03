@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PRIMER Planner</title>
-<link rel="stylesheet" href="./style.css?v=1.0.0-personal-20261202">
+<link rel="stylesheet" href="./style.css?v=1.2.0-time-20261203">
 </head>
 <body>
 <main>
-<header><div><small>PRIMER-owned</small><h1>پلنر روزانه</h1></div><span id="mode">—</span></header>
+<header><div><small>PRIMER-owned</small><h1>پلنر روزانه</h1></div><span id="mode">—</span></header><div id="connectionStatus" role="status" aria-live="polite"><span id="connectionText">در حال اتصال...</span><button type="button" id="reconnect">بازخوانی</button></div><div id="globalFeedback" role="status" aria-live="polite"></div>
 <section class="card life-home" id="dayHome" dir="rtl">
- <div class="eyebrow">PERSONAL PLANNER · v1.0</div><h2>روز من</h2><p id="dayDate">در حال بازخوانی اطلاعات…</p>
+ <div class="eyebrow">PERSONAL PLANNER · v1.2</div><h2>روز من</h2><p id="dayDate">در حال بازخوانی اطلاعات…</p>
  <div class="day-actions"><button type="button" data-day="wake" class="primary-life">بیدار شدم</button><button type="button" data-day="bedtime">خوابیدم</button></div>
- <div class="life-stats" id="daySummary">ثبت‌های امروز هنوز خوانده نشده‌اند.</div>
+ <button type="button" id="editTimes">ثبت یا اصلاح ساعت بیداری / خواب</button><div class="life-stats" id="daySummary">ثبت‌های امروز هنوز خوانده نشده‌اند.</div>
  <details><summary>ثبت کوتاه امروز</summary><div class="day-actions">
  <button type="button" data-day="coffee">قهوه خوردم</button><button type="button" data-day="water">آب خوردم</button><button type="button" data-day="meal">غذا خوردم</button><button type="button" data-day="cannabis">گل کشیدم</button>
  <button type="button" data-day="cigarettes">تعداد سیگار</button><button type="button" data-day="study">درس خوندم</button><button type="button" data-day="exercise">ورزش کردم</button><button type="button" data-day="undo">اصلاح آخرین ثبت</button></div></details>
@@ -20,38 +20,38 @@
  <button type="button" id="dayRefresh">بازخوانی</button>
 </section>
 
-<section class="card now"><div class="eyebrow">NOW</div><h2 id="nowTitle">—</h2><p id="nowAction">—</p><div id="nowMeta"></div>
-<div class="actions"><button id="start">▶ NOW</button><button id="done">✓ DONE</button><button id="stuck">STUCK</button><button id="return">↩ RETURN</button></div>
-<div class="secondary"><button id="checkpoint">Checkpoint</button><button id="stop">Stop</button></div>
+<section class="card now" id="nowCard"><div class="eyebrow">اقدام فعلی</div><h2 id="nowTitle">—</h2><p id="nowAction">—</p><div id="nowMeta"></div>
+<div class="actions"><button id="start">▶ NOW</button><button id="done">انجام دادم</button><button id="stuck">گیر کردم</button><button id="return">ادامه کار</button></div>
+<div class="secondary"><button id="checkpoint">ثبت نقطه ادامه</button><button id="stop">توقف</button></div>
 <div id="actionStatus" class="action-status" role="status" aria-live="polite">آماده</div>
-</section><section class="card" id="lifeTimeline"><div class="eyebrow">CHRONOS / LIFE TIMELINE</div><h2>تایم‌لاین زندگی</h2><label>تاریخ <input type="date" id="tlDate"></label><select id="tlRange"><option value="1">روز</option><option value="7" selected>هفته</option></select><button type="button" id="tlRefresh">نمایش</button><div id="tlRows"></div><details><summary>افزودن قرار یا روتین</summary><form id="tlForm" class="addform"><input id="tlTitle" required maxlength="160" placeholder="عنوان"><input id="tlTime" type="time" required><select id="tlStatus"><option value="CONFIRMED">قطعی</option><option value="PROPOSED">پیشنهاد</option><option value="PREFERENCE">روتین</option></select><select id="tlRepeat"><option value="ONCE">یک بار</option><option value="DAILY">روزانه</option></select><label>مدت به دقیقه (۰: نامشخص)<input type="number" id="tlDuration" min="0" max="1440" value="0"></label><button id="tlAdd">ثبت</button></form></details><p id="tlFeedback" role="status"></p><small>ساعت تهران · اطلاعات فقط پس از احراز هویت از سرور خوانده می‌شود.</small></section>
-<details class="state card"><summary>وضعیت و ظرفیت امروز</summary>
+</section><section class="card" id="lifeTimeline"><div class="eyebrow">CHRONOS / LIFE TIMELINE</div><h2>تایم‌لاین زندگی</h2><label>تاریخ <input type="date" id="tlDate"></label><select id="tlRange"><option value="1">روز</option><option value="7">هفته</option></select><button type="button" id="tlRefresh">نمایش</button><div class="day-actions"><button type="button" id="tlPrev">قبلی</button><button type="button" id="tlTodayButton">امروز</button><button type="button" id="tlWeekButton">هفته</button><button type="button" id="tlNext">بعدی</button></div><div id="tlRows"></div><details><summary>افزودن قرار یا روتین</summary><form id="tlForm" class="addform"><input id="tlTitle" required maxlength="160" placeholder="عنوان"><input id="tlTime" type="time" required><select id="tlStatus"><option value="CONFIRMED">قطعی</option><option value="PROPOSED">پیشنهاد</option><option value="PREFERENCE">روتین</option></select><select id="tlRepeat"><option value="ONCE">یک بار</option><option value="DAILY">روزانه</option></select><label>مدت به دقیقه (۰: نامشخص)<input type="number" id="tlDuration" min="0" max="1440" value="0"></label><button id="tlAdd">ثبت</button></form></details><p id="tlFeedback" role="status"></p><small>ساعت تهران · اطلاعات فقط پس از احراز هویت از سرور خوانده می‌شود.</small></section>
+<details class="state card" id="capacityCard"><summary>وضعیت و ظرفیت امروز</summary>
 <form id="stateForm">
 <label>انرژی <input id="energy" type="number" min="0" max="10" value="5"></label>
 <label>استرس <input id="stress" type="number" min="0" max="10" value="5"></label>
 <label>مقاومت <input id="resistance" type="number" min="0" max="10" value="5"></label>
 <label>خواب <select id="sleep"><option>POOR</option><option selected>OK</option><option>GOOD</option></select></label>
-<button type="submit">ثبت State</button>
+<button type="submit">ثبت وضعیت</button>
 </form>
 </details>
-<details class="card"><summary>Quick Add</summary>
+<details class="card" id="addCard"><summary>افزودن کار</summary>
 <form id="addForm" class="addform">
-<input id="taskTitle" placeholder="Task title" required>
-<input id="taskAction" placeholder="Smallest next action" required>
+<input id="taskTitle" placeholder="عنوان کار" required>
+<input id="taskAction" placeholder="اولین اقدام کوچک" required>
 <select id="taskLane"><option>REGULAR</option><option>ANCHOR</option><option>EXPOSURE</option><option>LEARNING</option><option>MAINTENANCE</option></select>
 <input id="taskMinutes" type="number" min="1" max="180" value="10">
-<label class="check"><input id="requiresAnchor" type="checkbox"> requires Anchor</label>
-<button type="submit">Add</button>
+<label class="check"><input id="requiresAnchor" type="checkbox"> نیازمند زمان ثابت</label>
+<button type="submit">افزودن</button>
 </form></details>
-<details class="card suggestions"><summary>پیشنهاد اختیاری CELINE و BOOF</summary><div class="suggestions-head"><div><div class="eyebrow">CONTEXT INTELLIGENCE</div><h2>پیشنهاد برای الآن</h2></div><button id="refreshSuggestions" type="button">↻ تازه‌سازی</button></div><div id="suggestions">هنوز پیشنهادی نداریم.</div></details>
+<details class="card suggestions" id="suggestionsCard"><summary>پیشنهاد اختیاری CELINE و BOOF</summary><div class="suggestions-head"><div><div class="eyebrow">CONTEXT INTELLIGENCE</div><h2>پیشنهاد برای الآن</h2></div><button id="refreshSuggestions" type="button">↻ تازه‌سازی</button></div><div id="suggestions">هنوز پیشنهادی نداریم.</div></details>
 
-<section class="grid"><div class="card"><div class="eyebrow">NEXT</div><div id="next">—</div></div><div class="card"><div class="eyebrow">LATER</div><div id="later">—</div></div></section>
-<details class="card"><summary>شاخص‌های اجرایی</summary><div id="metrics" class="metrics"></div></details>
+<section class="grid" id="queueCard"><div class="card"><div class="eyebrow">NEXT</div><div id="next">—</div></div><div class="card"><div class="eyebrow">LATER</div><div id="later">—</div></div></section>
+<details class="card" id="metricsCard"><summary>شاخص‌های اجرایی</summary><div id="metrics" class="metrics"></div></details>
 
 <details class="card" id="launchSync" dir="rtl"><summary>تنظیمات و سینک منابع</summary><div class="eyebrow">DAILY PLANNER / SYNC</div><h2>به‌روزرسانی برنامه</h2><p id="launchInfo" role="status">بررسی نسخه جدید، پیش از ثبت</p><button id="launchPreview" type="button">پیش‌نمایش همگام‌سازی</button><details><summary>وظایف پیشنهادی</summary><ul id="launchList"></ul></details><details><summary>تقویم هفته</summary><div id="launchEvents"></div></details><button id="launchApply" type="button" disabled>تأیید و سینک</button><small>ثبت فقط پس از تأیید شما؛ هیچ کاری خودکار DONE نمی‌شود.</small></details>
 <section class="card" id="taskShelf" dir="rtl"><h2>کارهای باز من</h2><p>برای انتخاب اقدام بعدی، یک کار را انتخاب کن. سایر کارها در صف محفوظ‌اند.</p><details><summary id="openCount">کارهای باز</summary><div id="openTasks"></div></details></section>
 <details class="card" id="nikaReport"><summary>گزارش نیکا — پیش‌نمایش خصوصی</summary><label>از تاریخ <input type="date" id="nikaStart"></label><label>تعداد روز <select id="nikaDays"><option value="7">۷</option><option value="14">۱۴</option><option value="30">۳۰</option></select></label><button type="button" id="nikaRead">ساخت گزارش</button><pre id="nikaOutput" class="report-output">گزارش فقط برای مرور مالک؛ ارسال و دسترسی مستقل نیکا فعال نیست.</pre></details>
 <footer id="status">Local stage</footer>
-</main>
-<script type="module" src="./app.js?v=1.0.0-personal-20261202"></script>
-</body></html>
+</main><nav id="lifeNav" aria-label="بخش‌های پلنر"><button type="button" data-tab="today" aria-current="page">امروز</button><button type="button" data-tab="calendar">تقویم</button><button type="button" data-tab="tasks">کارها</button><button type="button" data-tab="reports">گزارش</button></nav><dialog id="numberDialog"><form id="numberForm" method="dialog"><h2 id="numberTitle">ثبت مقدار</h2><p id="numberHelp"></p><input id="numberValue" inputmode="numeric" autocomplete="off" required maxlength="6"><p id="numberError" role="alert"></p><div class="day-actions"><button type="submit" class="primary-life">تأیید</button><button type="button" id="numberCancel">انصراف</button></div></form></dialog>
+<script type="module" src="./app.js?v=1.2.0-time-20261203"></script>
+<dialog id="timeDialog" dir="rtl"><form id="timeForm"><h2>ثبت یا اصلاح ساعت</h2><p>زمان واقعی اتفاق را به وقت تهران وارد کن؛ حتی اگر بعداً به برنامه دسترسی پیدا کردی.</p><label>نوع ثبت <select id="timeKind"><option value="wake">بیداری</option><option value="bedtime">آماده خواب</option></select></label><label>روز گزارش <input type="date" id="timeDay" required></label><label>ساعت واقعی <input type="time" id="timeClock" required></label><label id="timeNextWrap" hidden><input type="checkbox" id="timeNextDay"> بعد از نیمه‌شب روز بعد (تا ۰۵:۵۹)</label><p id="timeExisting"></p><p id="timeError" role="status"></p><div class="day-actions"><button type="submit" id="timeSave" class="primary-life" disabled>ثبت ساعت</button><button type="button" id="timeCancel">انصراف</button></div></form></dialog></body></html>

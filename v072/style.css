@@ -1,22 +1,22 @@
-:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f1115;color:#f4f5f7;color-scheme:dark}
-*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#11151b,#0b0d10);min-height:100vh}main{width:min(760px,100%);margin:auto;padding:20px}
-header{display:flex;align-items:center;justify-content:space-between;margin:8px 0 18px}h1{font-size:26px;margin:2px 0}h2{margin:6px 0 10px}small,.eyebrow{color:#8f98a8;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
-#mode{padding:8px 12px;border:1px solid #343b47;border-radius:999px;font-weight:700}.card{background:#171b22;border:1px solid #282f3a;border-radius:18px;padding:16px;margin:10px 0;box-shadow:0 10px 30px #0003}
-.state form{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.addform{display:grid;grid-template-columns:2fr 3fr 1fr 90px;gap:8px;margin-top:12px}.addform input,.addform select{background:#0f1318;color:#fff;border:1px solid #303846;border-radius:10px;padding:10px}.addform .check{grid-column:1/3;font-size:12px;color:#9da6b5}.state label{font-size:12px;color:#9da6b5}.state input,.state select{width:100%;margin-top:6px;background:#0f1318;color:#fff;border:1px solid #303846;border-radius:10px;padding:10px}.state form button{grid-column:1/-1}
-button{border:0;border-radius:12px;padding:12px 14px;background:#edf0f5;color:#11151b;font-weight:800;cursor:pointer}button:active{transform:translateY(1px)}
-.actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}.actions #start{background:#d8ff68}.actions #done{background:#91f1b1}.actions #stuck{background:#ffd98a}.actions #return{background:#c5c9ff}
-.secondary{display:flex;gap:8px;margin-top:8px}.secondary button{background:#252b35;color:#cdd4df;padding:8px 12px}.action-status{margin-top:10px;padding:10px 12px;border-radius:10px;background:#10141a;color:#aeb7c5;font-size:13px;min-height:38px;display:flex;align-items:center}.action-status[data-state="pending"]{color:#ffe39a}.action-status[data-state="success"]{color:#9ef0b6}.action-status[data-state="error"]{color:#ffabab}button:disabled{opacity:.45;cursor:not-allowed;transform:none}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#nowAction{font-size:18px;line-height:1.7;color:#dde3ec}#nowMeta,#status{color:#8f98a8;font-size:12px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.metric{background:#10141a;padding:10px;border-radius:12px}.metric b{display:block;font-size:20px}.metric span{font-size:11px;color:#8f98a8}
-.suggestions-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.suggestions-head h2{margin:2px 0}.suggestions-head button{padding:8px 10px;background:#252b35;color:#dbe2ec}.suggestion{border:1px solid #303846;border-radius:14px;padding:12px;margin-top:10px;background:#11161d}.suggestion p{margin:6px 0;color:#dce3ec}.suggestion small{color:#8f98a8}.suggestion-actions{display:flex;gap:6px;margin-top:10px}.suggestion-actions button{padding:8px 10px;background:#252b35;color:#e8edf4}.suggestion-actions button:first-child{background:#d8ff68;color:#11151b}footer{text-align:center;padding:14px}@media(max-width:620px){.state form{grid-template-columns:1fr 1fr}.actions{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}}
-/* Personal Life System v1.0 */
-.life-home { border-color:#4d9c97!important; }
-.day-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:8px 0}
-.day-actions button{flex:1 1 112px;min-height:44px}
-.primary-life{background:#087d70!important;color:white!important}
-.life-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}
-.life-stats span,.life-task{padding:9px;border:1px solid #53667c55;border-radius:8px}
-.life-task{margin:8px 0;display:grid;gap:5px}
-.life-task small{white-space:normal;overflow-wrap:anywhere}
-.report-output{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.75}
-#lifeTimeline{scroll-margin-top:12px}
-#tlRows p{padding:7px 0;border-bottom:1px solid #53667c44;line-height:1.6}
+
+:root{color-scheme:light;--surface:#fff;--ink:#172b30;--muted:#52666b;--line:#dce7e5;--accent:#087b70;background:#f2f6f5;color:var(--ink);font-family:Tahoma,"Segoe UI",sans-serif;font-size:15px}
+body{margin:0;background:#f2f6f5;color:var(--ink);line-height:1.75}
+main{width:min(100%,760px);max-width:760px;margin:0 auto;padding:12px 12px 100px;display:block}
+header{margin-bottom:8px;align-items:center;color:var(--ink)}header h1{font-size:23px;margin:0}header small{display:none}#mode{font-size:12px;color:var(--accent);background:#dff4ef;padding:4px 10px;border-radius:20px}
+.card{background:#fff!important;color:var(--ink)!important;border:1px solid var(--line)!important;border-radius:16px!important;padding:14px!important;margin:10px 0!important;box-shadow:0 2px 6px #18342d08}
+h2{font-size:18px!important;line-height:1.6;margin:0 0 6px}.eyebrow{display:none}p{margin:5px 0;color:var(--muted)}small,summary{color:var(--muted)}summary{cursor:pointer;min-height:44px;font-weight:600;display:list-item;padding:8px 0}
+button,input,select{font:inherit;border:1px solid var(--line);border-radius:11px;min-height:46px;color:var(--ink);background:#fff;max-width:100%;padding:8px 12px}
+button{cursor:pointer;font-weight:600;background:#eff6f4;white-space:normal;overflow-wrap:anywhere}button:disabled{opacity:.42;cursor:not-allowed}
+.primary-life,#start{background:var(--accent)!important;color:white!important;border-color:var(--accent)!important}#done{background:#e2f5e8;color:#175b32}#stop,#stuck{background:#fff4e8;color:#7a4918}
+.day-actions,.actions,.secondary{display:flex;flex-wrap:wrap;gap:8px}.actions button,.day-actions button{flex:1 1 124px;min-height:48px}.secondary button{flex:1 1 100px}
+.life-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.life-stats span{background:#f5f8f7;border:0;color:var(--ink);font-size:13px;padding:8px;overflow-wrap:anywhere}
+#lifeNav{position:fixed;bottom:0;left:0;right:0;z-index:20;background:#fff;border-top:1px solid var(--line);display:flex;gap:5px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));justify-content:center}
+#lifeNav button{flex:1;max-width:180px;border:0;background:#fff;color:var(--muted);font-size:14px}#lifeNav button[aria-current=page]{background:#dff4ef;color:#075e56}
+#connectionStatus{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#854c10;background:#fff3dd;border-radius:10px;padding:6px 9px}#connectionStatus[data-online=true]{background:#e4f4ed;color:#235d45}#reconnect{min-height:36px;font-size:12px}
+#globalFeedback{position:sticky;top:0;z-index:10;background:#e4f4ed;color:#235d45;border-radius:10px;padding:8px;font-size:13px;margin:5px 0}#globalFeedback:empty{display:none}#globalFeedback[data-kind=error]{background:#fff0eb;color:#972f20}
+[hidden]{display:none!important}.life-task{border:1px solid var(--line);background:#f9fbfa}.life-task small{display:block;color:var(--muted)}#tlRows .calendar-day{font-size:14px;font-weight:bold;margin:16px 0 5px;color:var(--accent)}#tlRows .calendar-block{display:grid;grid-template-columns:108px 1fr;gap:9px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--ink)}.calendar-block small{display:block;font-size:11px}.calendar-time{font-variant-numeric:tabular-nums;direction:ltr;text-align:center;background:#edf5f2;border-radius:8px;padding:6px;font-size:12px}
+#numberDialog{border:1px solid var(--line);border-radius:16px;padding:20px;color:var(--ink);background:white;width:min(90%,400px);max-width:90vw}#numberDialog::backdrop{background:#102b3077}#numberValue{width:100%;font-size:22px;text-align:center;direction:ltr}#numberError{color:#972f20}
+#actionStatus{font-size:13px;color:var(--muted)}.grid{display:block}.report-output{background:#f6faf8;color:var(--ink);padding:10px;border-radius:8px}#status{font-size:11px;color:var(--muted);text-align:center}
+@media(min-width:650px){.life-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+#editTimes{width:100%;margin:3px 0 8px}#timeDialog{border:1px solid var(--line);border-radius:16px;padding:18px;color:var(--ink);background:white;width:min(90%,420px);max-width:90vw}#timeDialog::backdrop{background:#102b3077}#timeDialog label{display:block;margin:10px 0}#timeDialog input[type=date],#timeDialog input[type=time],#timeDialog select{width:100%;display:block}#timeError{color:#972f20}
