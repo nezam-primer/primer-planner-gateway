@@ -552,3 +552,61 @@ $('noteSave').onclick=async()=>{if(noteBusy)return;
  catch{noteStatus('ثبت تأیید نشد. متن را نگه دار و همان نوشته را دوباره ثبت کن.')}
  finally{noteBusy=false;$('noteSave').disabled=false;$('noteText').readOnly=false}
 };
+
+
+const OFF_QUEUE='primer.offline.study.v1',OFF_PLAN='primer.offline.plan.v1',OFF_ARCH='primer.offline.archive.v1',OFF_CACHE='primer-offline-study-v15';
+const eqOffline=(a,b)=>a.id===b.id&&a.kind===b.kind&&a.day===b.day&&a.at===b.at&&a.amount===b.amount;
+const easyStatus=s=>$('offlineEasyStatus').textContent=s;
+let easyBusy=false;
+function localRows(k){const a=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(a))throw Error('INVALID_LOCAL_STORAGE');return a}
+function showEasy(){try{const n=localRows(OFF_QUEUE).length;$('offlineLocalSync').disabled=easyBusy||offlineBusy||!n;$('offlineLocalSync').textContent=n?'انتقال '+n+' ثبت همین مرورگر':'ثبت محلی در انتظار انتقال نیست'}catch{$('offlineLocalSync').disabled=true}}
+window.addEventListener('storage',e=>{if(e.key===OFF_QUEUE)showEasy()});
+window.addEventListener('focus',showEasy);
+$('offlineTransfer').addEventListener('toggle',showEasy);showEasy();
+async function prepareOfflinePage(){
+ if(!('serviceWorker'in navigator)||!('caches'in window))throw Error('OFFLINE_UNSUPPORTED');
+ const scope=new URL('./offline/',location.href),reg=await navigator.serviceWorker.register(new URL('sw.js',scope),{scope:scope.pathname});
+ const deadline=Date.now()+15000;while(Date.now()<deadline){
+  const c=await caches.open(OFF_CACHE),a=await c.match(new URL('index.html',scope)),b=await c.match(new URL('manifest.webmanifest',scope));
+  if(reg.active&&a&&b&&a.ok&&b.ok)return true;
+  await new Promise(r=>setTimeout(r,150));
+ }
+ throw Error('OFFLINE_CACHE_NOT_READY');
+}
+$('offlinePrepare').onclick=async()=>{if(easyBusy||offlineBusy)return;easyBusy=true;$('offlinePrepare').disabled=true;showEasy();easyStatus('در حال آماده‌سازی...');
+ try{
+  await prepareOfflinePage();
+  const start=tlToday(),p=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');
+  if(!p.ok||!Array.isArray(p.events)||p.events.length>200)throw Error('PLAN_UNAVAILABLE');
+  const rows=p.events.map(e=>({day:e.occurrence,time:e.time,title:e.title,duration:e.duration_min,status:e.status}));
+  const plan={schema:'primer.planner.offline.plan.v1',start,generated_at:new Date().toISOString(),rows};
+  localStorage.setItem(OFF_PLAN,JSON.stringify(plan));
+  if(localStorage.getItem(OFF_PLAN)!==JSON.stringify(plan))throw Error('PLAN_STORAGE_FAILED');
+  easyStatus('آماده است: برنامه ۷ روزه روی همین مرورگر ذخیره شد. حالت تمرکز را باز کن؛ اگر مرورگر دیگری باز شد، برنامه را با فایل منتقل کن.');
+ }catch(e){easyStatus('آماده‌سازی کامل تأیید نشد؛ حالت تمرکز را در مرورگر عادی یک‌بار آنلاین باز کن. در صورت جدا بودن حافظه، از انتقال فایل استفاده کن.')}
+ finally{easyBusy=false;$('offlinePrepare').disabled=false;showEasy()}
+};
+$('offlineLocalSync').onclick=async()=>{if(easyBusy||offlineBusy)return;easyBusy=true;showEasy();$('offlinePrepare').disabled=true;
+ try{
+  const rows=localRows(OFF_QUEUE);if(!rows.length||rows.length>50)throw Error('INVALID_QUEUE');
+  const batch={schema:'primer.planner.offline.v1',rows};
+  const preview=await api('/api/personal/offline-preview',{method:'POST',body:JSON.stringify(batch)});
+  if(!preview.ok||!Array.isArray(preview.receipt)||preview.receipt.length!==rows.length)throw Error('PREVIEW_FAILED');
+  const result=await api('/api/personal/offline-import',{method:'POST',body:JSON.stringify({...batch,confirm:true})});
+  if(!result.ok||result.committed!==true||!Array.isArray(result.receipt)||result.receipt.length!==rows.length||!rows.every(r=>result.receipt.some(x=>x.id===r.id&&['IMPORTED','ALREADY_IMPORTED','ALREADY_RECORDED'].includes(x.status))))throw Error('SYNC_NOT_VERIFIED');
+  const archive=localRows(OFF_ARCH);for(const r of rows)if(!archive.some(x=>eqOffline(x,r)))archive.push(r);
+  localStorage.setItem(OFF_ARCH,JSON.stringify(archive));
+  if(!rows.every(r=>localRows(OFF_ARCH).some(x=>eqOffline(r,x))))throw Error('ARCHIVE_NOT_VERIFIED');
+  const current=localRows(OFF_QUEUE);localStorage.setItem(OFF_QUEUE,JSON.stringify(current.filter(x=>!rows.some(r=>eqOffline(r,x)))));
+  easyStatus(result.added+' ثبت جدید منتقل شد؛ نسخه محلی در بایگانی محفوظ است.');await lifeRead(false);
+ }catch(e){easyStatus('انتقال کامل تأیید نشد. ثبت‌ها محفوظ‌اند؛ دوباره امتحان کن. در صورت اختلاف ساعت، ابتدا آن را در پلنر بررسی کن.')}
+ finally{easyBusy=false;$('offlinePrepare').disabled=false;showEasy()}
+};
+
+
+let evidenceOn=null,evidenceBusy=false;
+function renderEvidence(p){if(!p.ok||typeof p.enabled!=='boolean')throw Error('EVIDENCE_UNAVAILABLE');evidenceOn=p.enabled;$('evidenceToggle').textContent=p.enabled?'توقف جمع‌آوری':'فعال‌کردن جمع‌آوری';$('evidenceInfo').textContent=(p.enabled?(p.state==='VERIFIED'?'جمع‌آوری محلی تأییدشده':'در انتظار بازخوانی معتبر'):'متوقف')+(p.source_seq!==null?' | رویداد منبع '+p.source_seq:'')+' | بدون ارسال خارجی؛ مصرف مستقیم انجین‌ها هنوز تأیید نشده.';$('evidenceToggle').disabled=false}
+async function readEvidence(){if(evidenceBusy)return;try{renderEvidence(await api('/api/personal/evidence'))}catch{$('evidenceInfo').textContent='خواندن وضعیت ممکن نشد.'}}
+$('evidenceSettings').addEventListener('toggle',()=>{if($('evidenceSettings').open)readEvidence()});
+$('evidenceRefresh').onclick=readEvidence;
+$('evidenceToggle').onclick=async()=>{if(evidenceBusy||evidenceOn===null)return;evidenceBusy=true;$('evidenceToggle').disabled=true;try{renderEvidence(await api('/api/personal/evidence',{method:'POST',body:JSON.stringify({enabled:!evidenceOn})}))}catch{$('evidenceInfo').textContent='تغییر وضعیت تأیید نشد؛ بازخوانی کن.';evidenceOn=null}finally{evidenceBusy=false;$('evidenceToggle').disabled=evidenceOn===null}};

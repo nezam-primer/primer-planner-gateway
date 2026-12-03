@@ -70,3 +70,4 @@ main>*{min-width:0}header{flex-wrap:wrap}header>*,.brand-tools{min-width:0}#conn
 
 .offline-link{display:flex;align-items:center;justify-content:center;text-align:center;min-height:48px;color:var(--ink);background:var(--subtle);border:1px solid var(--line);border-radius:11px;padding:8px;text-decoration:none}#offlineTransfer input{width:100%;min-width:0}#offlineTransfer .day-actions>*{min-width:0}
 #noteText{display:block;width:100%;min-height:130px;resize:vertical;font:inherit;line-height:1.8;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:12px;box-sizing:border-box}#noteText:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#offlineManual{margin-top:8px}#offlineEasyStatus{font-size:13px}
