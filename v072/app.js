@@ -29,7 +29,7 @@ try{
  const cachedUrls=Array.isArray(cached?.urls)?cached.urls.map(normalizeTarget).filter(validTarget):[];
  transportTargets=[...new Set([...bootTargets,...cachedUrls])];
  preferredTarget=normalizeTarget(bootTargets[0]||cached?.preferred||transportTargets[0]||'');
- if(bootTargets.length)targetsFetchedAt=Date.now();
+ if(transportTargets.length)targetsFetchedAt=Number(cached?.savedAt)||0;
 }catch{transportTargets=[...new Set(bootTargets)];preferredTarget=transportTargets[0]||'';if(bootTargets.length)targetsFetchedAt=Date.now()}
 async function refreshTargets(force=false){
  if(!stableUi)return [];
@@ -44,7 +44,7 @@ async function refreshTargets(force=false){
  return transportTargets;
 }
 async function transportFetch(path,opt={},requestId=''){
- if(!stableUi)return fetch(path,opt);
+ if(!stableUi)return fetch(path,{...opt,cache:'no-store'});
  const attempt=async(base)=>{
   const ctrl=new AbortController();
   let host='';try{host=new URL(base).hostname}catch{}
@@ -70,7 +70,7 @@ async function transportFetch(path,opt={},requestId=''){
   if(!ordered.length)throw new Error('BACKEND_UNAVAILABLE');
   const method=String(opt.method||'GET').toUpperCase();
   if(method==='GET'&&ordered.length>1){
-   const winner=await Promise.any(ordered.map(attempt));
+   const winner=await Promise.any(ordered.map(async base=>{const x=await attempt(base);if(!x.r.ok||!String(x.r.headers.get('content-type')||'').includes('application/json'))throw Error('INVALID_BACKEND_RESPONSE');const body=await x.r.clone().json();if(body.ok!==true)throw Error('BACKEND_NOT_OK');if(path==='/api/state'&&Number(body.state?.last_event_seq)<Number(lastRenderedState?.last_event_seq||0))throw Error('STALE_BACKEND_STATE');return x}));
    preferredTarget=winner.base;
    try{localStorage.setItem('primer_transport_targets_v1',JSON.stringify({urls:transportTargets,preferred:preferredTarget,savedAt:Date.now()}))}catch{}
    return winner.r;
@@ -152,7 +152,7 @@ async function api(path,opt={}){
 }
 async function verifyState(minSeq=null){
  const x=await api('/api/state');
- if(minSeq!=null&&Number(x.state?.last_event_seq)<Number(minSeq))throw new Error('STATE_NOT_COMMITTED');
+ const floor=Math.max(Number(minSeq||0),Number(lastRenderedState?.last_event_seq||0));if(!x.state||!Number.isInteger(x.state.last_event_seq)||x.state.last_event_seq<floor)throw new Error('STATE_NOT_COMMITTED');
  return x.state;
 }
 function backgroundVerify(minSeq){
@@ -341,16 +341,44 @@ try{
 const tlLabels={CONFIRMED:'قطعی',PROPOSED:'پیشنهاد',PREFERENCE:'روتین',COMPLETED:'انجام‌شده'};
 let tlPending=null,tlSequence=0;
 function tlToday(){const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).reduce((a,p)=>(a[p.type]=p.value,a),{});return p.year+'-'+p.month+'-'+p.day}
+// Source-backed, read-only session instructions. No automatic task completion.
+function studyPlanBox(e){
+ const wrap=document.createElement('div');wrap.className='study-plan';
+ const p=e.study_plan;
+ if(!p){const small=document.createElement('small');small.textContent='موضوع و منبع این جلسه هنوز تعیین نشده؛ مطالعه به معنی انجام‌شدن نیست.';wrap.append(small);return wrap}
+ const h=document.createElement('b');h.textContent=p.topic;wrap.append(h);
+ const m=document.createElement('p');m.textContent=p.method;wrap.append(m);
+ const list=document.createElement('ol');
+ for(const s of p.steps||[]){const li=document.createElement('li');li.textContent=s.minutes+' دقیقه — '+s.topic;for(const source of s.sources||[]){const f=document.createElement('small');f.className='study-source';f.textContent=source;li.append(f)}list.append(li)}
+ const out=document.createElement('p');out.textContent='خروجی: '+p.outcome;wrap.append(list,out);
+ const hint=document.createElement('small');hint.textContent='مسیرها نسبت به پوشه DENTAL RESIDENCY 1406 روی دسکتاپ هستند. صفحه 00 - ORTHO LECTURE START.html لینک مستقیم منابع جلسه را دارد؛ فایل‌ها از اینترنت ارسال نمی‌شوند.';wrap.append(hint);
+ return wrap;
+}
+let residencySequence=0,latestCalendarSeq=0;
+function acceptCalendar(x){if(x.ok!==true||!Array.isArray(x.events))throw Error('CALENDAR_READ_FAILED');if(Number.isInteger(x.calendar_seq)){if(x.calendar_seq<latestCalendarSeq)throw Error('STALE_CALENDAR');latestCalendarSeq=x.calendar_seq}}
+async function residencyRead(){
+ const seq=++residencySequence,box=$('residencyRows'),status=$('residencyStatus');if(!box||!status)return;
+ box.replaceChildren();status.textContent='در حال خواندن برنامه مطالعه…';
+ try{
+  const day=tlToday(),x=await api('/api/timeline?date='+encodeURIComponent(day)+'&days=1');
+  if(seq!==residencySequence)return;
+  acceptCalendar(x);
+  if(day!==tlToday())throw Error('DAY_CHANGED');const rows=x.events.filter(e=>e.occurrence===day&&e.status!=='CANCELLED');
+  for(const e of rows){const row=document.createElement('section'),h=document.createElement('b');h.textContent=e.time+' | '+e.duration_min+' دقیقه | '+e.title;const meta=document.createElement('small');meta.textContent=tlLabels[e.status]||e.status;row.append(h,meta);if(['مطالعه دستیاری','آمادگی ارتو'].includes(e.title))row.append(studyPlanBox(e));box.append(row)}
+  status.textContent=rows.length?(x.study_plan_state==='INVALID'?'فایل جزئیات جلسه معتبر نیست؛ ساعت برنامه حفظ شد.':'برنامه امروز و منابع مطالعه؛ انجام واقعی جدا ثبت می‌شود.'):'امروز برنامه‌ای ثبت نشده؛ نمای هفته را ببین.';return true;
+ }catch{if(seq===residencySequence){box.replaceChildren();status.textContent='خواندن برنامه امروز تأیید نشد؛ بازخوانی کن.'}return false}
+}
+
 async function tlLoad(){
- const seq=++tlSequence;try{
- const x=await api('/api/timeline?date='+encodeURIComponent($('tlDate').value)+'&days='+$('tlRange').value);if(seq!==tlSequence)return;
+ const seq=++tlSequence;$('tlRows').replaceChildren();$('tlFeedback').textContent='در حال خواندن…';try{
+ const x=await api('/api/timeline?date='+encodeURIComponent($('tlDate').value)+'&days='+$('tlRange').value);if(seq!==tlSequence)return;acceptCalendar(x);
  const box=$('tlRows');box.replaceChildren();let date=null;
  for(const e of x.events){if(e.occurrence!==date){date=e.occurrence;const h=document.createElement('h3');h.className='calendar-day';h.textContent=date;box.append(h)}
  const row=document.createElement('div');row.className='calendar-block';const time=document.createElement('div');time.className='calendar-time';
  const end=Number.isFinite(e.end)?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(e.end)):'';
- time.textContent=e.time+(end?' – '+end:'');const body=document.createElement('div'),title=document.createElement('b'),meta=document.createElement('small');title.textContent=e.title;meta.textContent=(tlLabels[e.status]||e.status)+(e.duration_min?' | '+e.duration_min+' دقیقه':'')+(e.conflicts?.length?' | تداخل زمانی':'');body.append(title,meta);row.append(time,body);box.append(row)}
+ time.textContent=e.time+(end?' – '+end:'');const body=document.createElement('div'),title=document.createElement('b'),meta=document.createElement('small');title.textContent=e.title;meta.textContent=(tlLabels[e.status]||e.status)+(e.duration_min?' | '+e.duration_min+' دقیقه':'')+(e.conflicts?.length?' | تداخل زمانی':'');body.append(title,meta);if(['مطالعه دستیاری','آمادگی ارتو'].includes(e.title))body.append(studyPlanBox(e));row.append(time,body);box.append(row)}
  $('tlFeedback').textContent=x.events.length?'':'برای این بازه برنامه ثبت نشده.';
- }catch(e){if(seq===tlSequence)$('tlFeedback').textContent='خواندن تقویم ممکن نشد. بازخوانی کن.'}
+ }catch(e){if(seq===tlSequence){$('tlRows').replaceChildren();$('tlFeedback').textContent='خواندن تقویم ممکن نشد. بازخوانی کن.'}}
 }
 $('tlDate').value=tlToday();$('tlRange').value='1';$('tlDate').onchange=tlLoad;$('tlRange').onchange=tlLoad;$('tlRefresh').onclick=tlLoad;
 $('tlForm').onsubmit=async e=>{e.preventDefault();if($('tlAdd').disabled)return;$('tlAdd').disabled=true;try{const event={title:$('tlTitle').value,date:$('tlDate').value,time:$('tlTime').value,status:$('tlStatus').value,repeat:$('tlRepeat').value,duration_min:Number($('tlDuration').value)};const key=JSON.stringify(event);if(!tlPending||tlPending.key!==key)tlPending={key,id:'owner-'+(crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(16).slice(2))};await api('/api/timeline',{method:'POST',body:JSON.stringify({...event,id:tlPending.id})});tlPending=null;$('tlTitle').value='';await tlLoad()}catch(e){$('tlFeedback').textContent='ثبت تأیید نشد: '+safeError(e)}finally{$('tlAdd').disabled=false}};
@@ -378,7 +406,7 @@ $('launchApply').onclick=async()=>{if(!launchCurrent||$('launchApply').disabled)
 const lifeKey=()=>crypto.randomUUID?.()||('REQ-'+Date.now()+'-'+Math.random().toString(16).slice(2));
 const lifeFa=v=>v==null?'ثبت نشده':String(v);
 const lifeClock=v=>v?new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(v)):'ثبت نشده';
-let personalView=null,lifeBusy=false;
+let personalView=null,lifeBusy=false,lifeReadSeq=0;
 function lifeRender(x){
  personalView=x;const d=x.day;const pb=$('privateActivityButton');pb.hidden=typeof x.private_activity_label!=='string';if(!pb.hidden)pb.textContent=x.private_activity_label+' · '+(d.private_activity==null?'ثبت نشده':d.private_activity+' بار');
  $('dayDate').textContent='امروز '+x.today+' | تقویم '+x.calendar_revision+(d.day!==x.today?' | روز ثبت '+d.day:'');
@@ -392,8 +420,8 @@ function lifeRender(x){
  renderTaskShelf(lastRenderedState);
 }
 async function lifeRead(choosePlan=false){
- try{const x=await api('/api/personal/day');lifeRender(x);if(choosePlan&&x.nearest_planned_date)$('dayFeedback').textContent='امروز برنامه زمان‌بندی‌شده ندارد؛ نزدیک‌ترین برنامه '+x.nearest_planned_date+'.';return x}
- catch(e){$('dayFeedback').textContent='خواندن داده‌های روزانه ممکن نشد: '+safeError(e);return null}
+ const seq=++lifeReadSeq;try{const x=await api('/api/personal/day');if(seq!==lifeReadSeq)return null;if(!x.day||x.today!==tlToday()||Number(x.state_seq)<Number(lastRenderedState?.last_event_seq||0))throw Error('STALE_DAY');lifeRender(x);if(choosePlan&&x.nearest_planned_date)$('dayFeedback').textContent='امروز برنامه زمان‌بندی‌شده ندارد؛ نزدیک‌ترین برنامه '+x.nearest_planned_date+'.';return x}
+ catch(e){if(seq===lifeReadSeq){$('dayFeedback').textContent='داده تازه تأیید نشد؛ نمایش قبلی ممکن است قدیمی باشد: '+safeError(e)}return null}
 }
 function toggleLifeButtons(v){lifeBusy=v;document.querySelectorAll('[data-day]').forEach(b=>b.disabled=v)}
 async function lifeAction(kind){
@@ -404,7 +432,7 @@ async function lifeAction(kind){
   if(s===null)return;const t=String(s).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).trim();
   if(!/^\d{1,3}$/.test(t)){ $('dayFeedback').textContent='یک عدد معتبر وارد کن.';return}amount=Number(t)
  }
- toggleLifeButtons(true);const key=lifeKey();
+ toggleLifeButtons(true);++lifeReadSeq;const key=lifeKey();
  try{const x=await api('/api/personal/day',{method:'POST',body:JSON.stringify({kind,amount,request_id:key})});lifeRender(x);
  $('dayFeedback').textContent=x.recorded?'ثبت محلی تأیید شد.':x.replayed?'این درخواست قبلاً پردازش شده.':'رکورد جدید لازم نبود.';
  if(kind==='wake'){$('tlDate').value=x.today;$('tlRange').value='1';await tlLoad()}
@@ -442,19 +470,19 @@ $('nikaRead').onclick=async()=>{try{const x=await api('/api/personal/report?star
 if(lastRenderedState)renderTaskShelf(lastRenderedState);
 lifeRead(true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!actionBusy&&!lifeBusy)refreshAll()});
-const reminderTimer=setInterval(()=>{if(!document.hidden&&!actionBusy&&!lifeBusy)lifeRead()},60000);
+const reminderTimer=setInterval(()=>{if(!document.hidden&&!actionBusy&&!lifeBusy)refreshAll()},60000);
 window.addEventListener('pagehide',()=>clearInterval(reminderTimer),{once:true});
 
 window.__personalShelfReady=true;
 
 
 let activeTab='today',numberResolve=null,refreshBusy=false;
-const tabs={today:['dayHome','nowCard','capacityCard'],calendar:['lifeTimeline'],week:['weekOverview'],tasks:['taskShelf','addCard','suggestionsCard','queueCard'],reports:['nikaReport','metricsCard','launchSync']};
+const tabs={today:['dayHome','residencyToday','nowCard','capacityCard'],calendar:['lifeTimeline'],week:['weekOverview'],tasks:['taskShelf','addCard','suggestionsCard','queueCard'],reports:['nikaReport','metricsCard','launchSync']};
 function showTab(name){
  if(!Object.hasOwn(tabs,name))return;activeTab=name;document.querySelector('main').dataset.activeView=name;
  for(const [k,ids] of Object.entries(tabs))for(const id of ids){const el=$(id);if(el)el.hidden=k!==name}
  document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
- if(name==='calendar')tlLoad();if(name==='week')weekLoad();
+ if(name==='calendar')tlLoad();if(name==='week')weekLoad();if(name==='today')residencyRead();
  window.scrollTo(0,0);
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -478,7 +506,7 @@ $('numberForm').onsubmit=e=>{
 };
 async function refreshAll(){
  if(refreshBusy||actionBusy||lifeBusy)return;refreshBusy=true;conn('در حال بررسی اتصال...');
- try{const s=await verifyState();render(s);const v=await lifeRead(false);if(!v)throw Error('DAY_UNAVAILABLE');conn('متصل • اطلاعات به‌روز',true);notify('اطلاعات بازخوانی شد.');if(activeTab==='calendar')await tlLoad();if(activeTab==='week')await weekLoad()}
+ try{const s=await verifyState();render(s);const v=await lifeRead(false);if(!v)throw Error('DAY_UNAVAILABLE');if(Number(v.state_seq)>Number(lastRenderedState?.last_event_seq||0))render(await verifyState(v.state_seq));if(activeTab==='today'&&!await residencyRead())throw Error('TODAY_UNAVAILABLE');if(activeTab==='calendar')await tlLoad();if(activeTab==='week')await weekLoad();conn('متصل • اطلاعات بازخوانی شد',true);notify('اطلاعات بازخوانی شد.')}
  catch(e){conn('اتصال یا احراز هویت برقرار نیست');notify('اطلاعات جدید تأیید نشد. اگر نشست منقضی شده، پلنر را از داخل تلگرام دوباره باز کن.','error')}
  finally{refreshBusy=false}
 }
@@ -535,7 +563,7 @@ $('offlineFile').onchange=async()=>{offlineBatch=null;offlineApproved=false;offl
 $('offlinePreview').onclick=async()=>{if(!offlineBatch||offlineBusy)return;offlineBusy=true;offlineApproved=false;offControls();try{const p=await api('/api/personal/offline-preview',{method:'POST',body:JSON.stringify(offlineBatch)});if(!p.ok||!Array.isArray(p.receipt))throw Error('INVALID_PREVIEW');offlineApproved=true;offInfo(p.added+' ثبت جدید آماده انتقال؛ '+(p.receipt.length-p.added)+' ثبت از قبل موجود. فقط با تأیید تو وارد می‌شوند.')}catch(e){offInfo('پیش‌نمایش تأیید نشد: '+safeError(e))}finally{offlineBusy=false;offControls()}};
 $('offlineCommit').onclick=async()=>{if(!offlineBatch||!offlineApproved||offlineBusy)return;offlineBusy=true;offlineApproved=false;offControls();try{const p=await api('/api/personal/offline-import',{method:'POST',body:JSON.stringify({...offlineBatch,confirm:true})});if(!p.ok||p.committed!==true||!Array.isArray(p.receipt)||p.receipt.length!==offlineBatch.rows.length||!offlineBatch.rows.every(x=>p.receipt.some(y=>y.id===x.id&&['IMPORTED','ALREADY_IMPORTED','ALREADY_RECORDED'].includes(y.status))))throw Error('UNVERIFIED_RECEIPT');offlineAck={schema:'primer.planner.offline.receipt.v1',rows:offlineBatch.rows,received_at:new Date().toISOString()};offInfo(p.added+' ثبت جدید منتقل شد؛ رسید را در حالت آفلاین وارد کن تا همان موارد با حفظ پشتیبان به بایگانی منتقل شوند.');await lifeRead(false);notify('انتقال آفلاین تأیید شد.','success')}catch(e){offInfo('نتیجه انتقال تأیید نشد؛ دوباره پیش‌نمایش بگیر. ثبت تکراری وارد نمی‌شود.')}finally{offlineBusy=false;offControls()}};
 $('offlineReceipt').onclick=()=>{if(offlineAck)offDownload('primer-offline-receipt.json',offlineAck)};
-$('offlinePlanExport').onclick=async()=>{if(offlineBusy)return;offlineBusy=true;offControls();try{const start=tlToday(),p=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(!p.ok||!Array.isArray(p.events))throw Error('PLAN_UNAVAILABLE');const rows=p.events.slice(0,200).map(e=>({day:e.occurrence,time:e.time,title:e.title,duration:e.duration_min,status:e.status}));offDownload('primer-offline-plan.json',{schema:'primer.planner.offline.plan.v1',start,generated_at:new Date().toISOString(),rows});offInfo('نسخه برنامه تهیه شد؛ فایل را در حالت تمرکز وارد کن. این فایل ممکن است اطلاعات شخصی تقویم داشته باشد.')}catch{offInfo('دریافت برنامه تأیید نشد.')}finally{offlineBusy=false;offControls()}};
+$('offlinePlanExport').onclick=async()=>{if(offlineBusy)return;offlineBusy=true;offControls();try{const start=tlToday(),p=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(!p.ok||!Array.isArray(p.events))throw Error('PLAN_UNAVAILABLE');const rows=p.events.slice(0,200).map(e=>({day:e.occurrence,time:e.time,title:e.title,duration:e.duration_min,status:e.status,...(e.study_plan?{study_plan:e.study_plan}:{})}));offDownload('primer-offline-plan.json',{schema:'primer.planner.offline.plan.v1',start,generated_at:new Date().toISOString(),rows});offInfo('نسخه برنامه تهیه شد؛ فایل را در حالت تمرکز وارد کن. این فایل ممکن است اطلاعات شخصی تقویم داشته باشد.')}catch{offInfo('دریافت برنامه تأیید نشد.')}finally{offlineBusy=false;offControls()}};
 offControls();
 
 
@@ -579,7 +607,7 @@ $('offlinePrepare').onclick=async()=>{if(easyBusy||offlineBusy)return;easyBusy=t
   await prepareOfflinePage();
   const start=tlToday(),p=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');
   if(!p.ok||!Array.isArray(p.events)||p.events.length>200)throw Error('PLAN_UNAVAILABLE');
-  const rows=p.events.map(e=>({day:e.occurrence,time:e.time,title:e.title,duration:e.duration_min,status:e.status}));
+  const rows=p.events.map(e=>({day:e.occurrence,time:e.time,title:e.title,duration:e.duration_min,status:e.status,...(e.study_plan?{study_plan:e.study_plan}:{})}));
   const plan={schema:'primer.planner.offline.plan.v1',start,generated_at:new Date().toISOString(),rows};
   localStorage.setItem(OFF_PLAN,JSON.stringify(plan));
   if(localStorage.getItem(OFF_PLAN)!==JSON.stringify(plan))throw Error('PLAN_STORAGE_FAILED');
@@ -621,13 +649,15 @@ const clock=ms=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-
 const dateLabel=d=>new Intl.DateTimeFormat('fa-IR',{weekday:'long',month:'short',day:'numeric',timeZone:'Asia/Tehran'}).format(new Date(d+'T12:00:00Z'));
 const isStudy=e=>e.title==='مطالعه دستیاری';
 function openDay(day){$('tlDate').value=day;$('tlRange').value='1';showTab('calendar')}
-function details(e,day,btn){document.querySelectorAll('.week-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));const d=$('weekDetail');d.replaceChildren();const h=document.createElement('b');h.textContent=e.title;const m=document.createElement('p');m.textContent=e.occurrence+' | '+e.time+' | '+(e.duration_min===0?'مدت نامشخص':e.duration_min+' دقیقه')+' | '+(tlLabels[e.status]||e.status)+(e.conflicts?.length?' | تداخل زمانی':'');const b=document.createElement('button');b.type='button';b.textContent='بازکردن تقویم این روز';b.onclick=()=>openDay(day);d.append(h,m,b)}
+function details(e,day,btn){document.querySelectorAll('.week-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));const d=$('weekDetail');d.replaceChildren();const h=document.createElement('b');h.textContent=e.title;const m=document.createElement('p');m.textContent=e.occurrence+' | '+e.time+' | '+(e.duration_min===0?'مدت نامشخص':e.duration_min+' دقیقه')+' | '+(tlLabels[e.status]||e.status)+(e.conflicts?.length?' | تداخل زمانی':'');const b=document.createElement('button');b.type='button';b.textContent='بازکردن تقویم این روز';b.onclick=()=>openDay(day);d.append(h,m);if(['مطالعه دستیاری','آمادگی ارتو'].includes(e.title))d.append(studyPlanBox(e));d.append(b)}
 function renderWeek(){const grid=$('weekGrid');grid.replaceChildren();$('weekDetail').replaceChildren();if(!weekStartDate)return;const days=Array.from({length:7},(_,i)=>dayAdd(weekStartDate,i));const mode=$('weekFilter').value,events=weekEvents.filter(e=>mode==='all'||mode==='study'&&isStudy(e)||mode==='confirmed'&&e.status==='CONFIRMED');let study=0;for(const e of weekEvents){if(isStudy(e)&&e.status!=='COMPLETED'){study+=Math.max(0,Math.min(e.end,mid(dayAdd(weekStartDate,7)))-Math.max(e.at,mid(weekStartDate)))/60000}}
 $('weekSummary').textContent=dateLabel(days[0])+' تا '+dateLabel(days[6])+' | مطالعه برنامه‌ریزی‌شده: '+(study/60).toLocaleString('fa-IR',{maximumFractionDigits:2})+' ساعت | '+events.length+' رویداد در نمایش';
 for(const day of days){const col=document.createElement('section');col.className='week-day';col.dataset.day=day;col.dataset.today=String(day===tlToday());const head=document.createElement('button');head.type='button';head.className='week-head';head.textContent=dateLabel(day);head.onclick=()=>openDay(day);col.append(head);const a=mid(day),b=mid(dayAdd(day,1));const rows=events.filter(e=>e.end>e.at?e.at<b&&e.end>a:e.at>=a&&e.at<b);
 for(const e of rows){const btn=document.createElement('button');btn.type='button';btn.className='week-card';btn.dataset.status=e.status;btn.dataset.study=String(isStudy(e));btn.setAttribute('aria-pressed','false');const t=document.createElement('span');t.className='week-clock';t.textContent=e.end>e.at?clock(Math.max(a,e.at))+' – '+(e.end>=b?'24:00':clock(e.end)):clock(e.at);const title=document.createElement('b');title.textContent=e.title;const meta=document.createElement('small');meta.textContent=(tlLabels[e.status]||e.status)+(e.at<a?' · ادامه از قبل':'')+(e.duration_min===0?' · مدت نامشخص':'')+(e.conflicts?.length?' · تداخل':'');btn.append(t,title,meta);btn.onclick=()=>details(e,day,btn);col.append(btn)}
 if(!rows.length){const empty=document.createElement('small');empty.className='week-empty';empty.textContent='برنامه‌ای در این نمایش نیست';col.append(empty)}grid.append(col)}}
-async function load(day=weekStartDate||tlToday()){let start;try{start=saturday(day)}catch{return}const seq=++weekLoadSeq;weekStartDate=start;$('weekDate').value=start;$('weekSummary').textContent='در حال خواندن برنامه هفته…';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren();weekEvents=[];try{const x=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(seq!==weekLoadSeq)return;if(x.ok!==true||!Array.isArray(x.events))throw Error('WEEK_READ_FAILED');weekEvents=x.events.filter(e=>e.status!=='CANCELLED'&&Number.isFinite(e.at)&&Number.isFinite(e.end)&&typeof e.title==='string');renderWeek()}catch{if(seq===weekLoadSeq){$('weekSummary').textContent='برنامه هفته خوانده نشد؛ بازخوانی کن.';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren()}}}
+async function load(day=weekStartDate||tlToday()){let start;try{start=saturday(day)}catch{return}const seq=++weekLoadSeq;weekStartDate=start;$('weekDate').value=start;$('weekSummary').textContent='در حال خواندن برنامه هفته…';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren();weekEvents=[];try{const x=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(seq!==weekLoadSeq)return;acceptCalendar(x);weekEvents=x.events.filter(e=>e.status!=='CANCELLED'&&Number.isFinite(e.at)&&Number.isFinite(e.end)&&typeof e.title==='string');renderWeek()}catch{if(seq===weekLoadSeq){$('weekSummary').textContent='برنامه هفته خوانده نشد؛ بازخوانی کن.';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren()}}}
 $('weekPrev').onclick=()=>load(dayAdd(weekStartDate||tlToday(),-7));$('weekNext').onclick=()=>load(dayAdd(weekStartDate||tlToday(),7));$('weekCurrent').onclick=()=>load(tlToday());$('weekRefresh').onclick=()=>load();$('weekDate').onchange=()=>load($('weekDate').value);$('weekFilter').onchange=()=>{if($('weekGrid').children.length)renderWeek()};return {load};
 })();
 function weekLoad(day){return weekControl.load(day)}
+
+$('residencyRefresh').onclick=residencyRead;residencyRead();
