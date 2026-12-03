@@ -76,3 +76,5 @@ main>*{min-width:0}header{flex-wrap:wrap}header>*,.brand-tools{min-width:0}#conn
 
 @media(max-width:350px){#weekOverview{width:100%;max-width:100%;box-sizing:border-box;overflow:hidden}.week-scroll{width:100%;min-width:0;box-sizing:border-box}#lifeNav{width:100%;box-sizing:border-box}#lifeNav button{padding-inline:1px;min-width:0}}
 .study-plan{margin:8px 0;padding:10px;border:1px solid var(--line,#d5dce2);border-radius:8px;overflow-wrap:anywhere;line-height:1.75}.study-plan p{margin:6px 0}.study-plan ol{padding-inline-start:24px}.study-source{display:block;color:var(--muted,#526579);font-size:11px;direction:rtl;overflow-wrap:anywhere}#residencyToday{min-width:0;grid-column:1/-1}#residencyRows>section{margin:10px 0}#residencyRows>section>b{display:block}
+
+.row-controls{margin-block:8px;display:grid;gap:6px;min-width:0}.row-buttons{display:flex;flex-wrap:wrap;gap:6px}.row-buttons button{flex:1 1 92px;min-height:44px;white-space:normal}.row-state{font-weight:600}.row-controls small{overflow-wrap:anywhere}
