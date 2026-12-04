@@ -383,34 +383,109 @@ function rowControls(target,status,active,blocked,nextAction){
  }
  wrap.append(actions);if(blocked){const n=document.createElement('small');n.textContent='برای شروع یا ادامه، ابتدا کار فعال را متوقف کن.';wrap.append(n)}return wrap;
 }
+// Separate schedule decisions from execution evidence; always preview, then owner confirmation.
+var scheduleBusy=false;
+function scheduleDecisionBox(target,title,actions){
+ const box=document.createElement('div');box.className='schedule-controls';
+ const opts=document.createElement('div');opts.className='row-buttons';
+ const panel=document.createElement('div');panel.hidden=true;panel.className='schedule-panel';
+ const msg=document.createElement('small');msg.setAttribute('role','status');
+ for(const [action,label] of actions){
+  const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.scheduleAction=action;
+  b.onclick=()=>{
+   panel.replaceChildren();panel.hidden=false;msg.textContent='';
+   const info=document.createElement('p');info.textContent=title+' — '+label+'؛ هیچ عملکردی به عنوان انجام‌شده ثبت نمی‌شود.';
+   panel.append(info);
+   let date,time;
+   if(['MOVE','RECOVER'].includes(action)){
+    date=document.createElement('input');date.type='date';date.min=tlToday();date.value=action==='RECOVER'?new Date(Date.parse(tlToday()+'T12:00:00Z')+86400000).toISOString().slice(0,10):tlToday();date.setAttribute('aria-label','تاریخ جدید');
+    time=document.createElement('input');time.type='time';time.value='16:00';time.setAttribute('aria-label','ساعت جدید');panel.append(date,time);
+   }
+   const preview=document.createElement('button');preview.type='button';preview.textContent='بررسی و پیش‌نمایش';preview.dataset.schedulePreview='1';
+   const confirm=document.createElement('button');confirm.type='button';confirm.textContent='تأیید تغییر';confirm.dataset.scheduleConfirm='1';confirm.disabled=true;
+   const cancel=document.createElement('button');cancel.type='button';cancel.textContent='انصراف';cancel.onclick=()=>{panel.hidden=true};
+   let pending=null;
+   const clear=()=>{pending=null;confirm.disabled=true;msg.textContent='زمان تغییر کرد؛ دوباره پیش‌نمایش بگیر.'};if(date){date.onchange=clear;time.onchange=clear}
+   preview.onclick=async()=>{
+    if(scheduleBusy||rowBusy||actionBusy||lifeBusy)return;preview.disabled=true;confirm.disabled=true;pending=null;msg.textContent='در حال بررسی تعارض...';
+    try{
+     const {original_day,...wire}=target;const req={...wire,action,request_id:lifeKey(),...(date?{target_date:date.value,target_time:time.value}:{})};
+     const x=await api('/api/personal/schedule-decision',{method:'POST',body:JSON.stringify(req)});
+     if(x.ok!==true||x.committed!==false||typeof x.preview_hash!=='string')throw Error('PREVIEW_UNVERIFIED');
+     pending={...req,confirm:true,preview_hash:x.preview_hash};msg.textContent=x.replacement?'زمان جدید: '+x.replacement.date+' | '+x.replacement.time+' | '+x.replacement.duration_min+' دقیقه. تأیید کن.':'فقط همین نوبت تغییر می‌کند؛ تأیید کن.';confirm.disabled=false;
+    }catch(e){const er=safeError(e);msg.textContent=er==='SCHEDULE_CONFLICT'?'این بازه با برنامه دیگری تداخل دارد؛ زمان دیگری انتخاب کن.':'پیش‌نمایش ممکن نشد: '+er+'؛ بازخوانی کن.'}finally{preview.disabled=false}
+   };
+   confirm.onclick=async()=>{
+    if(!pending||scheduleBusy||rowBusy||actionBusy||lifeBusy)return;
+    scheduleBusy=true;confirm.disabled=true;preview.disabled=true;const req=pending;
+    try{
+     const x=await api('/api/personal/schedule-decision',{method:'POST',body:JSON.stringify(req)});
+     if(!x.ok||!x.committed||!x.receipt?.id)throw Error('DECISION_UNVERIFIED');
+     const day=target.occurrence||target.original_day;
+     const v=await api('/api/timeline?date='+encodeURIComponent(day)+'&days=1');
+     if(v.calendar_seq<x.receipt.seq||!v.decisions?.some(y=>y.id===x.receipt.id))throw Error('DECISION_READBACK_FAILED');
+     pending=null;notify('تغییر همین نوبت ثبت و بازخوانی شد.','success');
+     await residencyRead();await tlLoad();if(activeTab==='week')await weekLoad();await lifeRead();
+    }catch(e){msg.textContent='نتیجه قطعی نیست؛ بازخوانی کن. ثبت تکراری خودکار انجام نمی‌شود.';notify(msg.textContent,'error');await residencyRead();await tlLoad();if(activeTab==='week')await weekLoad()}
+    finally{scheduleBusy=false;preview.disabled=false}
+   };
+   panel.append(preview,confirm,cancel,msg);
+  };
+  opts.append(b);
+ }
+ box.append(opts,panel);return box;
+}
+function decisionHistory(rows,stateSeq,calendarSeq){
+ const box=document.createElement('div');box.className='decision-history';
+ if(!rows?.length)return box;
+ const h=document.createElement('b');h.textContent='تغییرات برنامه (نه عملکرد واقعی)';box.append(h);
+ for(const d of rows){
+  const el=document.createElement('section'),t=document.createElement('small');
+  t.textContent=d.original.occurrence+' | '+d.original.time+' | '+d.original.title+' — '+({SKIP:'رد شده',MOVE:'منتقل شده',RECOVER:'جبران برنامه‌ریزی شده',RESTORE:'بازگردانده شد'}[d.action]||d.action)+(d.replacement?' → '+d.replacement.date+' '+d.replacement.time:'');el.append(t);
+  if(d.active)el.append(scheduleDecisionBox({target_decision:d.id,original_day:d.original.occurrence,expected_seq:stateSeq,expected_calendar_seq:calendarSeq},d.original.title,[['RESTORE','بازگردانی']]));
+  box.append(el);
+ }
+ return box;
+}
+
 function calendarControls(e,stateSeq,calendarSeq){
- if(e.occurrence!==tlToday()||e.status==='COMPLETED'||!e.execution||!Number.isInteger(stateSeq)||!Number.isInteger(calendarSeq))return document.createDocumentFragment();
- const x=e.execution;return rowControls({calendar_id:e.id,occurrence:e.occurrence,expected_seq:stateSeq,expected_calendar_seq:calendarSeq},x.status,x.active,x.blocked_by_other,x.next_action);
+ const wrap=document.createElement('div');
+ if(e.status==='COMPLETED'||!e.execution||!Number.isInteger(stateSeq)||!Number.isInteger(calendarSeq))return wrap;
+ const x=e.execution,target={calendar_id:e.id,occurrence:e.occurrence,expected_seq:stateSeq,expected_calendar_seq:calendarSeq};
+ if(e.occurrence===tlToday())wrap.append(rowControls(target,x.status,x.active,x.blocked_by_other,x.next_action));
+ if(['PROPOSED','PREFERENCE'].includes(e.status)&&x.status==='UNSTARTED'){
+  if(e.end<=Date.now()){const h=document.createElement('small');h.textContent='زمان گذشته؛ انجام واقعی هنوز تأیید نشده.';wrap.append(h)}
+  const actions=[['SKIP','رد همین نوبت'],['MOVE','جابه‌جایی']];if(e.end<=Date.now())actions.push(['RECOVER','جبران در آینده']);
+  wrap.append(scheduleDecisionBox(target,e.title,actions));
+ }
+ return wrap;
 }
 
 let residencySequence=0,latestCalendarSeq=0;
 function acceptCalendar(x){if(x.ok!==true||!Array.isArray(x.events))throw Error('CALENDAR_READ_FAILED');if(Number.isInteger(x.calendar_seq)){if(x.calendar_seq<latestCalendarSeq)throw Error('STALE_CALENDAR');latestCalendarSeq=x.calendar_seq}}
-async function residencyRead(){
- const seq=++residencySequence,box=$('residencyRows'),status=$('residencyStatus');if(!box||!status)return;
- box.replaceChildren();status.textContent='در حال خواندن برنامه مطالعه…';
- try{
-  const day=tlToday(),x=await api('/api/timeline?date='+encodeURIComponent(day)+'&days=1');
-  if(seq!==residencySequence)return;
-  acceptCalendar(x);
-  if(day!==tlToday())throw Error('DAY_CHANGED');const rows=x.events.filter(e=>e.occurrence===day&&e.status!=='CANCELLED');
-  for(const e of rows){const row=document.createElement('section'),h=document.createElement('b');h.textContent=e.time+' | '+e.duration_min+' دقیقه | '+e.title;const meta=document.createElement('small');meta.textContent=tlLabels[e.status]||e.status;row.dataset.calendarId=e.id;row.append(h,meta);if(['مطالعه دستیاری','آمادگی ارتو'].includes(e.title))row.append(studyPlanBox(e));row.append(calendarControls(e,x.state_seq,x.calendar_seq));box.append(row)}
-  status.textContent=rows.length?(x.study_plan_state==='INVALID'?'فایل جزئیات جلسه معتبر نیست؛ ساعت برنامه حفظ شد.':'برنامه امروز و منابع مطالعه؛ انجام واقعی جدا ثبت می‌شود.'):'امروز برنامه‌ای ثبت نشده؛ نمای هفته را ببین.';return true;
- }catch{if(seq===residencySequence){box.replaceChildren();status.textContent='خواندن برنامه امروز تأیید نشد؛ بازخوانی کن.'}return false}
+function activityRow(e,stateSeq,calendarSeq){
+ const row=document.createElement('section');row.className='activity-row';row.dataset.calendarId=e.id;
+ const h=document.createElement('b');h.textContent=e.title;const m=document.createElement('small');m.className='activity-meta';
+ const end=Number.isFinite(e.end)?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(e.end)):'';
+ m.textContent=e.time+(end?' – '+end:'')+' | '+e.duration_min+' دقیقه | '+(tlLabels[e.status]||e.status)+(e.conflicts?.length?' | تداخل زمانی':'');
+ row.append(h,m);if(['مطالعه دستیاری','آمادگی ارتو'].includes(e.title))row.append(studyPlanBox(e));row.append(calendarControls(e,stateSeq,calendarSeq));return row;
 }
+function renderTodayAgenda(x){
+ const box=$('residencyRows'),status=$('residencyStatus');if(!box||!status)return;
+ if(x.projection_schema!=='primer.planner.day.v2'||!x.agenda||x.agenda.state_seq!==x.state_seq||x.agenda.calendar_seq!==x.calendar_seq)throw Error('UNIFIED_DAY_REQUIRED');
+ acceptCalendar({...x.agenda,ok:true});const rows=x.agenda.events.filter(e=>e.occurrence===x.today&&e.status!=='CANCELLED');
+ box.replaceChildren();for(const e of rows)box.append(activityRow(e,x.state_seq,x.calendar_seq));box.append(decisionHistory(x.agenda.decisions,x.state_seq,x.calendar_seq));
+ status.textContent=rows.length?'برنامه و ثبت‌های واقعی از یک نمای مشترک؛ انجام هر فعالیت فقط با ثبت معتبر.':'امروز فعالیتی برنامه‌ریزی نشده است.';
+}
+async function residencyRead(){return Boolean(await lifeRead(false))}
 
 async function tlLoad(){
  const seq=++tlSequence;$('tlRows').replaceChildren();$('tlFeedback').textContent='در حال خواندن…';try{
  const x=await api('/api/timeline?date='+encodeURIComponent($('tlDate').value)+'&days='+$('tlRange').value);if(seq!==tlSequence)return;acceptCalendar(x);
  const box=$('tlRows');box.replaceChildren();let date=null;
  for(const e of x.events){if(e.occurrence!==date){date=e.occurrence;const h=document.createElement('h3');h.className='calendar-day';h.textContent=date;box.append(h)}
- const row=document.createElement('div');row.className='calendar-block';const time=document.createElement('div');time.className='calendar-time';
- const end=Number.isFinite(e.end)?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(e.end)):'';
- time.textContent=e.time+(end?' – '+end:'');const body=document.createElement('div'),title=document.createElement('b'),meta=document.createElement('small');title.textContent=e.title;meta.textContent=(tlLabels[e.status]||e.status)+(e.duration_min?' | '+e.duration_min+' دقیقه':'')+(e.conflicts?.length?' | تداخل زمانی':'');body.append(title,meta);if(['مطالعه دستیاری','آمادگی ارتو'].includes(e.title))body.append(studyPlanBox(e));body.append(calendarControls(e,x.state_seq,x.calendar_seq));row.append(time,body);box.append(row)}
+ box.append(activityRow(e,x.state_seq,x.calendar_seq))}
+ box.append(decisionHistory(x.decisions,x.state_seq,x.calendar_seq));
  $('tlFeedback').textContent=x.events.length?'':'برای این بازه برنامه ثبت نشده.';
  }catch(e){if(seq===tlSequence){$('tlRows').replaceChildren();$('tlFeedback').textContent='خواندن تقویم ممکن نشد. بازخوانی کن.'}}
 }
@@ -441,11 +516,57 @@ const lifeKey=()=>crypto.randomUUID?.()||('REQ-'+Date.now()+'-'+Math.random().to
 const lifeFa=v=>v==null?'ثبت نشده':String(v);
 const lifeClock=v=>v?new Intl.DateTimeFormat('fa-IR',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(v)):'ثبت نشده';
 let personalView=null,lifeBusy=false,lifeReadSeq=0;
+
+// A correction explicitly identifies one observation and preserves the append-only original.
+$('sleepRecordsRead').onclick=async()=>{
+ const out=$('sleepRecordsRows'),status=$('sleepRecordsStatus');out.replaceChildren();
+ try{const x=await api('/api/personal/sleep-records');if(x.ok!==true)throw Error('READ_FAILED');
+ for(const item of x.rows.slice().reverse()){
+  const row=document.createElement('section');row.className='activity-row';const h=document.createElement('b');
+  h.textContent=({wake:'بیداری قدیمی',bedtime:'آماده خواب',sleep_onset:'شروع خواب',wake_temporary:'بیداری موقت',wake_final:'بیداری نهایی'}[item.kind]||item.kind)+' | '+item.date+' '+item.time;
+  const t=document.createElement('input');t.type='time';t.value=item.time;t.setAttribute('aria-label','ساعت اصلاح‌شده');
+  const btn=document.createElement('button');btn.type='button';btn.textContent='تأیید اصلاح همین ثبت';btn.onclick=async()=>{
+   if(lifeBusy||scheduleBusy||actionBusy||rowBusy)return;btn.disabled=true;const key=lifeKey();scheduleBusy=true;
+   try{const v=await api('/api/personal/sleep-records',{method:'POST',body:JSON.stringify({target:item.id,expected_at:item.at,expected_observation_seq:x.observation_seq,date:item.date,time:t.value,request_id:key,confirm:true})});
+    if(v.ok!==true||!v.rows.some(y=>y.id===item.id&&y.time===t.value))throw Error('CORRECTION_READBACK_FAILED');
+    status.textContent='اصلاح ثبت بازخوانی شد.';await lifeRead(false);await $('sleepRecordsRead').onclick();
+   }catch(e){status.textContent='اصلاح تأیید نشد؛ بازخوانی کن: '+safeError(e)}finally{scheduleBusy=false;btn.disabled=false}
+  };row.append(h,t,btn);out.append(row)
+ }if(!x.rows.length)status.textContent='ثبت قابل اصلاح وجود ندارد.';
+ }catch(e){status.textContent='بازخوانی ممکن نشد: '+safeError(e)}
+};
+let recoveryRevision=null;
+function renderRecovery(x){
+ const box=$('recoverySources');if(!box)return;
+ const rev=[x.state_seq,x.calendar_seq,x.observation_seq].join('|');
+ if(rev===recoveryRevision)return;
+ recoveryRevision=rev;box.replaceChildren();$('recoveryResults').replaceChildren();
+ const eligible=x.agenda.events.filter(e=>e.occurrence===x.today&&e.end<=Date.now()&&['PROPOSED','PREFERENCE'].includes(e.status)&&e.execution?.status==='UNSTARTED'&&e.duration_min>0);
+ for(const e of eligible){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.dataset.recoverId=e.id;c.dataset.occurrence=e.occurrence;l.append(c,document.createTextNode(e.time+' | '+e.title+' ('+e.duration_min+' دقیقه)'));box.append(l)}
+ if(!eligible.length)box.textContent='فعالیت گذشتهٔ قابل جبران یک‌جا پیدا نشد.';
+ $('recoveryDate').min=x.today;if(!$('recoveryDate').value)$('recoveryDate').value=x.today;
+}
+$('recoveryPreview').onclick=async()=>{
+ const p=personalView,out=$('recoveryResults'),status=$('recoveryStatus');if(!p||scheduleBusy||lifeBusy||rowBusy||actionBusy)return;
+ const evidence=[...document.querySelectorAll('#recoverySources input:checked')].map(e=>({id:e.dataset.recoverId,occurrence:e.dataset.occurrence,kind:'NOT_STARTED'}));
+ if(!evidence.length||!$('recoveryStart').value||!$('recoveryEnd').value){status.textContent='کار و بازهٔ آزاد را انتخاب کن.';return}
+ out.replaceChildren();scheduleBusy=true;
+ try{const x=await api('/api/personal/recovery-preview',{method:'POST',body:JSON.stringify({expected_seq:p.state_seq,expected_calendar_seq:p.calendar_seq,expected_observation_seq:p.observation_seq,ownerEvidence:evidence,availability:[{date:$('recoveryDate').value,start:$('recoveryStart').value,end:$('recoveryEnd').value}],maxRecoveryMinutes:180})});
+ if(x.ok!==true||x.committed!==false)throw Error('RECOVERY_PREVIEW_FAILED');
+ status.textContent=x.proposed_minutes+' دقیقه پیشنهاد؛ انجام واقعی صفر. هر پیشنهاد جداگانه تأیید می‌شود.';
+ for(const item of x.proposals){const row=document.createElement('section');row.className='activity-row';const h=document.createElement('b');h.textContent=(x.rows.find(y=>y.id===item.source.calendar_id&&y.occurrence===item.source.occurrence)?.title||'فعالیت')+' | '+item.confirmation?.target_date+' '+item.confirmation?.target_time+' | '+item.minutes+' دقیقه';
+ const btn=document.createElement('button');btn.textContent=item.confirmation?'تأیید همین جبران':'نیازمند بررسی';btn.disabled=!item.confirmation;
+ btn.onclick=async()=>{if(scheduleBusy||lifeBusy||rowBusy||actionBusy)return;scheduleBusy=true;btn.disabled=true;try{const y=await api('/api/personal/schedule-decision',{method:'POST',body:JSON.stringify(item.confirmation)});if(!y.ok||!y.committed||!y.receipt?.id)throw Error('DECISION_UNVERIFIED');const v=await api('/api/timeline?date='+encodeURIComponent(item.source.occurrence)+'&days=1');if(!v.decisions?.some(z=>z.id===y.receipt.id))throw Error('DECISION_READBACK_FAILED');status.textContent='جبران ثبت و بازخوانی شد؛ برای مورد بعدی پیش‌نمایش تازه بگیر.';out.replaceChildren();await lifeRead(false);await tlLoad();if(activeTab==='week')await weekLoad()}catch(e){status.textContent='نتیجه تأیید نشد؛ قبل از تکرار بازخوانی کن: '+safeError(e);await lifeRead(false)}finally{scheduleBusy=false}};
+ row.append(h,btn);out.append(row)}
+ if(!x.proposals.length)status.textContent='در بازهٔ انتخابی پیشنهاد بدون تداخل پیدا نشد.';
+ }catch(e){status.textContent='پیش‌نمایش تأیید نشد: '+safeError(e)}finally{scheduleBusy=false}
+};
+
 function lifeRender(x){
- personalView=x;const d=x.day;const pb=$('privateActivityButton');pb.hidden=typeof x.private_activity_label!=='string';if(!pb.hidden)pb.textContent=x.private_activity_label+' · '+(d.private_activity==null?'ثبت نشده':d.private_activity+' بار');
+ personalView=x;const d=x.day;if(x.agenda){renderTodayAgenda(x);renderRecovery(x)}const pb=$('privateActivityButton');pb.hidden=typeof x.private_activity_label!=='string';if(!pb.hidden)pb.textContent=x.private_activity_label+' · '+(d.private_activity==null?'ثبت نشده':d.private_activity+' بار');
  $('dayDate').textContent='امروز '+x.today+' | تقویم '+x.calendar_revision+(d.day!==x.today?' | روز ثبت '+d.day:'');
  const v=$('daySummary');v.replaceChildren();
- for(const [k,val] of [['بیداری',lifeClock(d.wake)],['آماده خواب',lifeClock(d.bedtime)],['مطالعه',d.study==null?'ثبت نشده':d.study+' دقیقه'],['ورزش',d.exercise==null?'ثبت نشده':d.exercise+' دقیقه'],['قهوه',lifeFa(d.coffee)],['سیگار (کل)',lifeFa(d.cigarettes)],['آب (لیتر)',d.water_liters==null?'ثبت نشده':d.water_liters.toLocaleString('fa-IR',{maximumFractionDigits:3})],['آب قدیمی (دفعات، حجم نامعلوم)',lifeFa(d.water)],['غذا',lifeFa(d.meal)],['گل',lifeFa(d.cannabis)]]){
+ for(const [k,val] of [['بیداری نخست',lifeClock(d.sleep_detail?.first_wake)],['آخرین بیداری',lifeClock(d.wake)],['خواب گزارش‌شده',d.sleep_detail?.total_minutes==null?'مدت کل نامعلوم':Math.round(d.sleep_detail.total_minutes)+' دقیقه (تقریبی)'],['آماده خواب',lifeClock(d.bedtime)],['مطالعه',d.study==null?'ثبت نشده':d.study+' دقیقه'],['ورزش',d.exercise==null?'ثبت نشده':d.exercise+' دقیقه'],['قهوه',lifeFa(d.coffee)],['سیگار (کل)',lifeFa(d.cigarettes)],['آب (لیتر)',d.water_liters==null?'ثبت نشده':d.water_liters.toLocaleString('fa-IR',{maximumFractionDigits:3})],['آب قدیمی (دفعات، حجم نامعلوم)',lifeFa(d.water)],['غذا',lifeFa(d.meal)],['گل',lifeFa(d.cannabis)]]){
   const el=document.createElement('span');el.textContent=k+': '+val;v.append(el);
  }
  const due=$('dueReminders');due.replaceChildren();
@@ -454,8 +575,8 @@ function lifeRender(x){
  renderTaskShelf(lastRenderedState);
 }
 async function lifeRead(choosePlan=false){
- const seq=++lifeReadSeq;try{const x=await api('/api/personal/day');if(seq!==lifeReadSeq)return null;if(!x.day||x.today!==tlToday()||Number(x.state_seq)<Number(lastRenderedState?.last_event_seq||0))throw Error('STALE_DAY');lifeRender(x);if(choosePlan&&x.nearest_planned_date)$('dayFeedback').textContent='امروز برنامه زمان‌بندی‌شده ندارد؛ نزدیک‌ترین برنامه '+x.nearest_planned_date+'.';return x}
- catch(e){if(seq===lifeReadSeq){$('dayFeedback').textContent='داده تازه تأیید نشد؛ نمایش قبلی ممکن است قدیمی باشد: '+safeError(e)}return null}
+ const seq=++lifeReadSeq;try{const x=await api('/api/personal/day');if(seq!==lifeReadSeq)return null;if(!x.day||x.today!==tlToday()||Number(x.state_seq)<Number(lastRenderedState?.last_event_seq||0))throw Error('STALE_DAY');if(!x.agenda)throw Error('UNIFIED_DAY_REQUIRED');lifeRender(x);if(choosePlan&&x.nearest_planned_date)$('dayFeedback').textContent='امروز برنامه زمان‌بندی‌شده ندارد؛ نزدیک‌ترین برنامه '+x.nearest_planned_date+'.';return x}
+ catch(e){if(seq===lifeReadSeq){$('dayFeedback').textContent='داده تازه تأیید نشد؛ نمایش قبلی ممکن است قدیمی باشد: '+safeError(e);$('residencyRows').replaceChildren();$('residencyStatus').textContent='برنامه تازه تأیید نشد؛ بازخوانی کن.'}return null}
 }
 function toggleLifeButtons(v){lifeBusy=v;document.querySelectorAll('[data-day]').forEach(b=>b.disabled=v)}
 async function lifeAction(kind){
@@ -467,9 +588,9 @@ async function lifeAction(kind){
   if(!/^\d{1,3}$/.test(t)){ $('dayFeedback').textContent='یک عدد معتبر وارد کن.';return}amount=Number(t)
  }
  toggleLifeButtons(true);++lifeReadSeq;const key=lifeKey();
- try{const x=await api('/api/personal/day',{method:'POST',body:JSON.stringify({kind,amount,request_id:key})});lifeRender(x);
+ try{const x=await api('/api/personal/day',{method:'POST',body:JSON.stringify({kind,amount,request_id:key})});await lifeRead(false);
  $('dayFeedback').textContent=x.recorded?'ثبت محلی تأیید شد.':x.replayed?'این درخواست قبلاً پردازش شده.':'رکورد جدید لازم نبود.';
- if(kind==='wake'){$('tlDate').value=x.today;$('tlRange').value='1';await tlLoad()}
+ if(['wake','wake_final','wake_temporary'].includes(kind)){$('tlDate').value=x.today;$('tlRange').value='1';await tlLoad();await residencyRead();if(activeTab==='week')await weekLoad();$('dayFeedback').textContent+=' | بیداری گزارش‌شده؛ مدت خواب از این ثبت به تنهایی معلوم نیست.'}
  if(kind==='bedtime'&&x.next_day){$('tlDate').value=x.next_day;$('tlRange').value='1';await tlLoad();$('dayFeedback').textContent+=' | پیش‌نمایش فردا. خواب واقعی هنوز اندازه‌گیری نشده.'}
  }catch(e){$('dayFeedback').textContent='ثبت تأیید نشد؛ بازخوانی کن و فقط در صورت نیاز دوباره ثبت کن.';await lifeRead()}
  finally{toggleLifeButtons(false)}
@@ -516,7 +637,7 @@ function showTab(name){
  if(!Object.hasOwn(tabs,name))return;activeTab=name;document.querySelector('main').dataset.activeView=name;
  for(const [k,ids] of Object.entries(tabs))for(const id of ids){const el=$(id);if(el)el.hidden=k!==name}
  document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===name)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
- if(name==='calendar')tlLoad();if(name==='week')weekLoad();if(name==='today')residencyRead();
+ if(name==='calendar')tlLoad();if(name==='week')weekLoad();if(name==='today')residencyRead();if(name==='tasks'||name==='reports')void lifeRead(false);
  window.scrollTo(0,0);
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -540,7 +661,7 @@ $('numberForm').onsubmit=e=>{
 };
 async function refreshAll(){
  if(refreshBusy||actionBusy||lifeBusy)return;refreshBusy=true;conn('در حال بررسی اتصال...');
- try{const s=await verifyState();render(s);const v=await lifeRead(false);if(!v)throw Error('DAY_UNAVAILABLE');if(Number(v.state_seq)>Number(lastRenderedState?.last_event_seq||0))render(await verifyState(v.state_seq));if(activeTab==='today'&&!await residencyRead())throw Error('TODAY_UNAVAILABLE');if(activeTab==='calendar')await tlLoad();if(activeTab==='week')await weekLoad();conn('متصل • اطلاعات بازخوانی شد',true);notify('اطلاعات بازخوانی شد.')}
+ try{const s=await verifyState();render(s);const v=await lifeRead(false);if(!v)throw Error('DAY_UNAVAILABLE');if(Number(v.state_seq)>Number(lastRenderedState?.last_event_seq||0))render(await verifyState(v.state_seq));if(activeTab==='today'&&!v.agenda)throw Error('TODAY_UNAVAILABLE');if(activeTab==='calendar')await tlLoad();if(activeTab==='week')await weekLoad();conn('متصل • اطلاعات بازخوانی شد',true);notify('اطلاعات بازخوانی شد.')}
  catch(e){conn('اتصال یا احراز هویت برقرار نیست');notify('اطلاعات جدید تأیید نشد. اگر نشست منقضی شده، پلنر را از داخل تلگرام دوباره باز کن.','error')}
  finally{refreshBusy=false}
 }
@@ -617,7 +738,7 @@ $('noteSave').onclick=async()=>{if(noteBusy)return;
 };
 
 
-const OFF_QUEUE='primer.offline.study.v1',OFF_PLAN='primer.offline.plan.v1',OFF_ARCH='primer.offline.archive.v1',OFF_CACHE='primer-offline-study-v151';
+const OFF_QUEUE='primer.offline.study.v1',OFF_PLAN='primer.offline.plan.v1',OFF_ARCH='primer.offline.archive.v1',OFF_CACHE='primer-offline-study-v153';
 const eqOffline=(a,b)=>a.id===b.id&&a.kind===b.kind&&a.day===b.day&&a.at===b.at&&a.amount===b.amount;
 const easyStatus=s=>$('offlineEasyStatus').textContent=s;
 let easyBusy=false;
@@ -675,7 +796,7 @@ $('evidenceRefresh').onclick=readEvidence;
 $('evidenceToggle').onclick=async()=>{if(evidenceBusy||evidenceOn===null)return;evidenceBusy=true;$('evidenceToggle').disabled=true;try{renderEvidence(await api('/api/personal/evidence',{method:'POST',body:JSON.stringify({enabled:!evidenceOn})}))}catch{$('evidenceInfo').textContent='تغییر وضعیت تأیید نشد؛ بازخوانی کن.';evidenceOn=null}finally{evidenceBusy=false;$('evidenceToggle').disabled=evidenceOn===null}};
 
 const weekControl=(function weekController(){
-let weekStartDate=null,weekEvents=[],weekLoadSeq=0,weekStateSeq=null,weekCalendarSeq=null;
+let weekStartDate=null,weekEvents=[],weekDecisions=[],weekLoadSeq=0,weekStateSeq=null,weekCalendarSeq=null;
 const dayAdd=(d,n)=>{const a=new Date(d+'T12:00:00Z');if(!Number.isFinite(a.getTime()))throw Error('INVALID_WEEK_DATE');a.setUTCDate(a.getUTCDate()+n);return a.toISOString().slice(0,10)};
 const saturday=d=>dayAdd(d,-((new Date(d+'T12:00:00Z').getUTCDay()+1)%7));
 const mid=d=>Date.parse(d+'T00:00:00+03:30');
@@ -683,13 +804,13 @@ const clock=ms=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-
 const dateLabel=d=>new Intl.DateTimeFormat('fa-IR',{weekday:'long',month:'short',day:'numeric',timeZone:'Asia/Tehran'}).format(new Date(d+'T12:00:00Z'));
 const isStudy=e=>e.title==='مطالعه دستیاری';
 function openDay(day){$('tlDate').value=day;$('tlRange').value='1';showTab('calendar')}
-function details(e,day,btn){document.querySelectorAll('.week-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));const d=$('weekDetail');d.replaceChildren();const h=document.createElement('b');h.textContent=e.title;const m=document.createElement('p');m.textContent=e.occurrence+' | '+e.time+' | '+(e.duration_min===0?'مدت نامشخص':e.duration_min+' دقیقه')+' | '+(tlLabels[e.status]||e.status)+(e.conflicts?.length?' | تداخل زمانی':'');const b=document.createElement('button');b.type='button';b.textContent='بازکردن تقویم این روز';b.onclick=()=>openDay(day);d.append(h,m);if(['مطالعه دستیاری','آمادگی ارتو'].includes(e.title))d.append(studyPlanBox(e));d.append(calendarControls(e,weekStateSeq,weekCalendarSeq),b)}
+function details(e,day,btn){document.querySelectorAll('.week-card').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));const d=$('weekDetail');d.replaceChildren();const h=document.createElement('b');h.textContent=e.title;const m=document.createElement('p');m.textContent=e.occurrence+' | '+e.time+' | '+(e.duration_min===0?'مدت نامشخص':e.duration_min+' دقیقه')+' | '+(tlLabels[e.status]||e.status)+(e.conflicts?.length?' | تداخل زمانی':'');const b=document.createElement('button');b.type='button';b.textContent='بازکردن تقویم این روز';b.onclick=()=>openDay(day);d.append(activityRow(e,weekStateSeq,weekCalendarSeq),b)}
 function renderWeek(){const grid=$('weekGrid');grid.replaceChildren();$('weekDetail').replaceChildren();if(!weekStartDate)return;const days=Array.from({length:7},(_,i)=>dayAdd(weekStartDate,i));const mode=$('weekFilter').value,events=weekEvents.filter(e=>mode==='all'||mode==='study'&&isStudy(e)||mode==='confirmed'&&e.status==='CONFIRMED');let study=0;for(const e of weekEvents){if(isStudy(e)&&e.status!=='COMPLETED'){study+=Math.max(0,Math.min(e.end,mid(dayAdd(weekStartDate,7)))-Math.max(e.at,mid(weekStartDate)))/60000}}
 $('weekSummary').textContent=dateLabel(days[0])+' تا '+dateLabel(days[6])+' | مطالعه برنامه‌ریزی‌شده: '+(study/60).toLocaleString('fa-IR',{maximumFractionDigits:2})+' ساعت | '+events.length+' رویداد در نمایش';
 for(const day of days){const col=document.createElement('section');col.className='week-day';col.dataset.day=day;col.dataset.today=String(day===tlToday());const head=document.createElement('button');head.type='button';head.className='week-head';head.textContent=dateLabel(day);head.onclick=()=>openDay(day);col.append(head);const a=mid(day),b=mid(dayAdd(day,1));const rows=events.filter(e=>e.end>e.at?e.at<b&&e.end>a:e.at>=a&&e.at<b);
 for(const e of rows){const btn=document.createElement('button');btn.type='button';btn.className='week-card';btn.dataset.status=e.status;btn.dataset.study=String(isStudy(e));btn.setAttribute('aria-pressed','false');const t=document.createElement('span');t.className='week-clock';t.textContent=e.end>e.at?clock(Math.max(a,e.at))+' – '+(e.end>=b?'24:00':clock(e.end)):clock(e.at);const title=document.createElement('b');title.textContent=e.title;const meta=document.createElement('small');meta.textContent=(tlLabels[e.status]||e.status)+(e.at<a?' · ادامه از قبل':'')+(e.duration_min===0?' · مدت نامشخص':'')+(e.conflicts?.length?' · تداخل':'');btn.append(t,title,meta);btn.onclick=()=>details(e,day,btn);col.append(btn)}
 if(!rows.length){const empty=document.createElement('small');empty.className='week-empty';empty.textContent='برنامه‌ای در این نمایش نیست';col.append(empty)}grid.append(col)}}
-async function load(day=weekStartDate||tlToday()){let start;try{start=saturday(day)}catch{return}const seq=++weekLoadSeq;weekStartDate=start;$('weekDate').value=start;$('weekSummary').textContent='در حال خواندن برنامه هفته…';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren();weekEvents=[];try{const x=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(seq!==weekLoadSeq)return;acceptCalendar(x);weekStateSeq=x.state_seq;weekCalendarSeq=x.calendar_seq;weekEvents=x.events.filter(e=>e.status!=='CANCELLED'&&Number.isFinite(e.at)&&Number.isFinite(e.end)&&typeof e.title==='string');renderWeek()}catch{if(seq===weekLoadSeq){$('weekSummary').textContent='برنامه هفته خوانده نشد؛ بازخوانی کن.';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren()}}}
+async function load(day=weekStartDate||tlToday()){let start;try{start=saturday(day)}catch{return}const seq=++weekLoadSeq;weekStartDate=start;$('weekDate').value=start;$('weekSummary').textContent='در حال خواندن برنامه هفته…';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren();$('weekDecisions').replaceChildren();weekEvents=[];try{const x=await api('/api/timeline?date='+encodeURIComponent(start)+'&days=7');if(seq!==weekLoadSeq)return;acceptCalendar(x);weekStateSeq=x.state_seq;weekCalendarSeq=x.calendar_seq;weekDecisions=x.decisions||[];$('weekDecisions').replaceChildren(decisionHistory(weekDecisions,weekStateSeq,weekCalendarSeq));weekEvents=x.events.filter(e=>e.status!=='CANCELLED'&&Number.isFinite(e.at)&&Number.isFinite(e.end)&&typeof e.title==='string');renderWeek()}catch{if(seq===weekLoadSeq){$('weekSummary').textContent='برنامه هفته خوانده نشد؛ بازخوانی کن.';$('weekGrid').replaceChildren();$('weekDetail').replaceChildren()}}}
 $('weekPrev').onclick=()=>load(dayAdd(weekStartDate||tlToday(),-7));$('weekNext').onclick=()=>load(dayAdd(weekStartDate||tlToday(),7));$('weekCurrent').onclick=()=>load(tlToday());$('weekRefresh').onclick=()=>load();$('weekDate').onchange=()=>load($('weekDate').value);$('weekFilter').onchange=()=>{if($('weekGrid').children.length)renderWeek()};return {load};
 })();
 function weekLoad(day){return weekControl.load(day)}

@@ -78,3 +78,16 @@ main>*{min-width:0}header{flex-wrap:wrap}header>*,.brand-tools{min-width:0}#conn
 .study-plan{margin:8px 0;padding:10px;border:1px solid var(--line,#d5dce2);border-radius:8px;overflow-wrap:anywhere;line-height:1.75}.study-plan p{margin:6px 0}.study-plan ol{padding-inline-start:24px}.study-source{display:block;color:var(--muted,#526579);font-size:11px;direction:rtl;overflow-wrap:anywhere}#residencyToday{min-width:0;grid-column:1/-1}#residencyRows>section{margin:10px 0}#residencyRows>section>b{display:block}
 
 .row-controls{margin-block:8px;display:grid;gap:6px;min-width:0}.row-buttons{display:flex;flex-wrap:wrap;gap:6px}.row-buttons button{flex:1 1 92px;min-height:44px;white-space:normal}.row-state{font-weight:600}.row-controls small{overflow-wrap:anywhere}
+
+.schedule-controls{margin-block:8px;display:grid;gap:6px;min-width:0}.schedule-panel{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;border:1px solid var(--line,#ccc);border-radius:8px}.schedule-panel[hidden]{display:none}.schedule-panel p,.schedule-panel small{flex:1 0 100%;overflow-wrap:anywhere}.schedule-panel input{min-width:0;max-width:100%;flex:1 1 105px}.schedule-panel button{min-height:44px;flex:1 1 100px}.decision-history>section{padding:8px;margin:6px 0;border:1px solid var(--line,#ccc);border-radius:6px;overflow-wrap:anywhere}
+
+#dayHome .unified-section{margin-block:18px 12px;padding-top:16px;border-top:1px solid var(--line,#d5dce2);min-width:0}
+.activity-row,.life-task{display:grid;gap:6px;min-width:0;padding:12px;margin:8px 0;border:1px solid var(--line,#d5dce2);border-radius:12px;overflow-wrap:anywhere}
+.activity-meta,.row-state{display:block;font-size:.82rem}
+#dayHome #residencyRows>section{margin:8px 0}
+#dayHome #residencyRows>section>b{display:block}
+#weekDetail .activity-row,#tlRows .activity-row{width:100%;box-sizing:border-box}
+#dayHome .day-actions button,.activity-row button,.life-task button,.week-tools button{min-height:44px}
+#dayHome .day-actions,.row-buttons{display:flex;flex-wrap:wrap;gap:6px}
+#dayHome .day-actions button{flex:1 1 105px}
+#dayHome .unified-section h2{margin-block:6px 10px}
