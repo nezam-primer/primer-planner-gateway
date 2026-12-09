@@ -162,6 +162,15 @@ function backgroundVerify(minSeq){
   probe('BACKGROUND_VERIFY','SUCCESS','');
  }).catch(e=>probe('BACKGROUND_VERIFY','ERROR',safeError(e))),250);
 }
+function recoverSuggestionConflict(err){
+ if(!['SUGGESTION_SOURCE_STALE','SUGGESTION_SOURCE_CHANGED','SUGGESTION_SET_NOT_FOUND','SUGGESTION_CANDIDATE_NOT_FOUND'].includes(err))return false;
+ currentSuggestionSet=null;
+ const message='\u067e\u06cc\u0634\u0646\u0647\u0627\u062f \u062f\u06cc\u06af\u0631 \u0645\u0639\u062a\u0628\u0631 \u0646\u06cc\u0633\u062a. \u062f\u06a9\u0645\u0647\u0654 \u0628\u0647\u200c\u0631\u0648\u0632\u0631\u0633\u0627\u0646\u06cc \u067e\u06cc\u0634\u0646\u0647\u0627\u062f\u0647\u0627 \u0631\u0627 \u0628\u0632\u0646\u06cc\u062f. \u0647\u06cc\u0686 \u06a9\u0627\u0631\u06cc \u062b\u0628\u062a \u0646\u0634\u062f.';
+ const box=$('suggestions');if(box)box.textContent=message;
+ setFeedback('error',message);
+ if(typeof notify==='function')notify(message,'error');
+ return true;
+}
 function runAction(label,fn){
  if(actionBusy||lifeBusy)return Promise.resolve(null);
  actionBusy=true;syncControls(lastRenderedState);
@@ -185,6 +194,7 @@ function runAction(label,fn){
    return result;
   }catch(e){
    const err=safeError(e);
+   if(recoverSuggestionConflict(err)){probe(label,'ERROR',err);return null;}
    if(typeof notify==='function')notify(err==='BACKEND_RECOVERING'?'ارتباط قطع شد؛ نتیجه عملیات تأیید نشد. بازخوانی کن.':(['STALE_TASK_REFRESH_REQUIRED','STATE_CHANGED_REFRESH_REQUIRED'].includes(err)?'وضعیت تغییر کرده؛ دوباره کار را انتخاب کن.':'عملیات انجام نشد: '+err),'error');
    if(['STALE_TASK_REFRESH_REQUIRED','STATE_CHANGED_REFRESH_REQUIRED'].includes(err))verifyState().then(render).catch(()=>{});
    if(err==='BACKEND_RECOVERING'){
